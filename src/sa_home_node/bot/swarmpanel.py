@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -18,6 +18,7 @@ from sa_home_node.bot.ui import back_row, button, int_or, nav_row, part, redraw,
 from sa_home_node.proto.describe import ActionSpec
 from sa_home_node.proto.wire import ProtoError, ServiceUnavailableError
 from sa_home_node.services.periodic import PEER_ERRORS
+from sa_home_node.time import utc_now
 from sa_home_node.wake.peers import NodeReport, collect_reports, fetch_state
 
 log = logging.getLogger(__name__)
@@ -238,7 +239,7 @@ async def _panel_view(
         return nodeview.NODE_DOWN_TEXT, None
     app_actions = await apps_link.actions()
     wake_buttons = await _wake_buttons(subscription, app_state, wake_config, reports)
-    return build_panel_view(reports, app_actions, datetime.now(UTC), wake_buttons)
+    return build_panel_view(reports, app_actions, utc_now(), wake_buttons)
 
 
 async def _nodes_view(

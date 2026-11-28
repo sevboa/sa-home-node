@@ -40,6 +40,20 @@ def number_panels(panels: list[dict]) -> None:
         panel["id"] = i
 
 
+def grid_pos(x: int, y: int, w: int, h: int) -> dict:
+    return {"x": x, "y": y, "w": w, "h": h}
+
+
+def row(title: str, y: int) -> dict:
+    return {
+        "type": "row",
+        "title": title,
+        "collapsed": False,
+        "gridPos": {"x": 0, "y": y, "w": 24, "h": 1},
+        "panels": [],
+    }
+
+
 def timeseries(
     title: str,
     series: list[tuple[str, str]],
@@ -61,6 +75,33 @@ def timeseries(
         "gridPos": {"x": x, "y": y, "w": 12, "h": 8},
         "fieldConfig": {"defaults": defaults, "overrides": []},
         "targets": targets,
+    }
+
+
+def table_panel(
+    title: str,
+    targets: list[dict],
+    position: dict,
+    *,
+    transformations: list[dict] | None = None,
+    overrides: list[dict] | None = None,
+) -> dict:
+    enriched_targets = []
+    for t in targets:
+        enriched = dict(t)
+        enriched.setdefault("datasource", DATASOURCE)
+        enriched_targets.append(enriched)
+    return {
+        "type": "table",
+        "title": title,
+        "datasource": DATASOURCE,
+        "gridPos": position,
+        "fieldConfig": {
+            "defaults": {},
+            "overrides": overrides or [],
+        },
+        "targets": enriched_targets,
+        "transformations": transformations or [],
     }
 
 

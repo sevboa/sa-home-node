@@ -25,7 +25,7 @@ from sa_home_node.monitor.store import MonitorStore
 from sa_home_node.proto.describe import ActionParam, ActionSpec, ServiceDescription, ServiceInfo
 from sa_home_node.proto.wire import ERR_UNKNOWN_ACTION, ProtoError
 from sa_home_node.requirements import requirements_registry
-from sa_home_node.services.slot import utc_now
+from sa_home_node.time import utc_now
 
 SERVICE_NAME = "monitor"
 

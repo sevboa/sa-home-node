@@ -19,18 +19,13 @@ from sa_home_node.monitor.smartscan import SmartScanJob
 from sa_home_node.monitor.store import MonitorStore
 from sa_home_node.plugins import ServiceContext
 from sa_home_node.promexport import MetricsEndpoint
+from sa_home_node.services.readiness import ReadyMixin
 
 log = logging.getLogger(__name__)
 
 
-class OwnedMonitorService(MonitorService):
-    def __init__(self, sensors, store, queue, providers=(), *, version: str) -> None:
-        super().__init__(sensors, store, queue, providers, version=version)
-        self.ready = asyncio.Event()
-
-    async def run_command(self, action: str, args: dict) -> dict:
-        await self.ready.wait()
-        return await super().run_command(action, args)
+class OwnedMonitorService(ReadyMixin, MonitorService):
+    pass
 
 
 def make_handler(ctx: ServiceContext) -> MonitorService:

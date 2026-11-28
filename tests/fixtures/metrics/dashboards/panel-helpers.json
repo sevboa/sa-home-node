@@ -369,5 +369,239 @@
       },
       "text": "{\n  \"uid\": \"x\",\n  \"title\": \"Тест\",\n  \"panels\": [\n    {\n      \"id\": 1,\n      \"w\": [\n        1,\n        2\n      ]\n    }\n  ]\n}\n"
     }
+  ],
+  "grid_pos": [
+    {
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 8,
+      "result": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "x": 12,
+      "y": 8,
+      "w": 6,
+      "h": 4,
+      "result": {
+        "x": 12,
+        "y": 8,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "x": 0,
+      "y": 16,
+      "w": 24,
+      "h": 1,
+      "result": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      }
+    }
+  ],
+  "row": [
+    {
+      "title": "CPU Panels",
+      "y": 0,
+      "result": {
+        "type": "row",
+        "title": "CPU Panels",
+        "collapsed": false,
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 1
+        },
+        "panels": []
+      }
+    },
+    {
+      "title": "Memory",
+      "y": 8,
+      "result": {
+        "type": "row",
+        "title": "Memory",
+        "collapsed": false,
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 24,
+          "h": 1
+        },
+        "panels": []
+      }
+    }
+  ],
+  "table_panel": [
+    {
+      "title": "Test Table",
+      "targets": [
+        {
+          "expr": "up",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "position": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "Status"
+            }
+          }
+        }
+      ],
+      "overrides": [
+        {
+          "matcher": {
+            "id": "byName",
+            "options": "Status"
+          },
+          "properties": [
+            {
+              "id": "unit",
+              "value": "short"
+            }
+          ]
+        }
+      ],
+      "result": {
+        "type": "table",
+        "title": "Test Table",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "vm"
+        },
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 8
+        },
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Status"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "short"
+                }
+              ]
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "vm"
+            },
+            "expr": "up",
+            "legendFormat": "",
+            "refId": "A",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "merge",
+            "options": {}
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "Value #A": "Status"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "title": "Simple Table",
+      "targets": [
+        {
+          "expr": "sa_host_cpu_busy_pct",
+          "legendFormat": "{{node}}",
+          "refId": "A",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "position": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "result": {
+        "type": "table",
+        "title": "Simple Table",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "vm"
+        },
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 8
+        },
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "vm"
+            },
+            "expr": "sa_host_cpu_busy_pct",
+            "legendFormat": "{{node}}",
+            "refId": "A",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": []
+      }
+    }
   ]
 }

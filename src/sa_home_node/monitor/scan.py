@@ -18,7 +18,7 @@ from sa_home_node.monitor.models import (
 )
 from sa_home_node.monitor.policy import BaselinePolicy, FixedThresholdPolicy
 from sa_home_node.monitor.scanhost import scan_host
-from sa_home_node.services.slot import utc_now
+from sa_home_node.time import utc_now
 
 DEDUP_KEY = "sensor-scan"
 JOB_TYPE = "sensor_scan"

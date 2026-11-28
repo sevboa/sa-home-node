@@ -17,7 +17,8 @@ from sa_home_node.services.events import (
     EventEmitter,
     call_quietly,
 )
-from sa_home_node.services.slot import SlotBase, utc_now
+from sa_home_node.services.slot import SlotBase
+from sa_home_node.time import utc_now
 
 log = logging.getLogger(__name__)
 

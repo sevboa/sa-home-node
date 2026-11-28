@@ -22,7 +22,6 @@ from sa_home_node.services.events import (
     EVENT_SINGLETON_YIELDED,
     EVENT_UPDATE_FINISHED,
 )
-from sa_home_node.services.slot import utc_now
 from sa_home_node.swarm.events import (
     EVENT_NODE_DOWN,
     EVENT_NODE_JOINED,
@@ -31,6 +30,7 @@ from sa_home_node.swarm.events import (
     EVENT_NODE_UP,
     EVENT_RESTART_APPLIED,
 )
+from sa_home_node.time import utc_now
 
 if TYPE_CHECKING:
     from sa_home_node.bot.context import BotContext

@@ -119,6 +119,10 @@ Plugin(
 - `query_variable(name, label, query)` — переменная типа `query` (мультиселект, `refresh: 2`).
 - `number_panels(panels)` — пронумеровать `panel.id` по порядку.
 - `timeseries(title, series, position, *, unit="short", percent=False)` — панель временного ряда (12×8).
+- `grid_pos(x, y, w, h)` — словарь `{"x": x, "y": y, "w": w, "h": h}` для `gridPos`.
+- `row(title, y)` — панель-строка (row) на всю ширину (w=24, h=1) в строке `y`.
+- `table_panel(title, targets, position, *, transformations=None, overrides=None)` — таблица; `targets` от
+  `target(..., table=True)`, `datasource` проставляется в каждый таргет, `overrides` идут в `fieldConfig.overrides`.
 - `render_dashboard(dashboard)` → JSON-строка с отступом 2.
 
 ## Автостарт службы

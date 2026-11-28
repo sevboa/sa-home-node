@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from sa_home_node.time import utc_now
+
 log = logging.getLogger(__name__)
 
 MONTH_NAMES = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -101,14 +103,10 @@ class _Entry:
     running: asyncio.Task | None = field(default=None)
 
 
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
-
-
 class CronScheduler:
     def __init__(
         self,
-        now: Callable[[], datetime] = _utcnow,
+        now: Callable[[], datetime] = utc_now,
         sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
     ) -> None:
         self._now = now

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from aiogram.types import InlineKeyboardMarkup
@@ -32,6 +32,7 @@ from sa_home_node.proto.wire import (
     ProtoError,
     ServiceUnavailableError,
 )
+from sa_home_node.time import utc_now
 from sa_home_node.wake.peers import MONITOR_SERVICE
 
 SERVICE_CALL_ERRORS = (ServiceUnavailableError, ProtoError)
@@ -103,7 +104,7 @@ async def build_summary_text(link: ServiceLink, dst: Address | None = None) -> s
     gpu_th = thresholds.get("gpu", {})
     disk_th = thresholds.get("disk", {})
     text = render_status_summary(
-        datetime.now(UTC),
+        utc_now(),
         timedelta(seconds=uptime_s) if uptime_s is not None else None,
         cpu_states,
         gpu_states,

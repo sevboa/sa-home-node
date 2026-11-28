@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from typing import Any
 
 from aiogram import Bot
@@ -10,6 +9,7 @@ from aiogram.types import ReplyParameters
 from sa_home_node.bot.attach import AttachMixin
 from sa_home_node.bot.send import chunk_text, send_with_retry
 from sa_home_node.bot.store_outbox import OUTBOX_KIND_INTERACTIVE, OutboxStore
+from sa_home_node.time import utc_now
 
 
 class Notifier(AttachMixin):
@@ -109,7 +109,7 @@ class Notifier(AttachMixin):
                     payload["reply_markup"] = reply_markup.model_dump(mode="json", exclude_none=True)
             key = f"{dedup_key}#{n}" if dedup_key is not None and split else dedup_key
             await self._outbox.enqueue(
-                chat_id, kind, payload, now=datetime.now(UTC), dedup_key=key, message_thread_id=thread
+                chat_id, kind, payload, now=utc_now(), dedup_key=key, message_thread_id=thread
             )
 
     async def edit_text(self, chat_id: int, message_id: int, text: str, *, reply_markup: Any = None) -> bool:

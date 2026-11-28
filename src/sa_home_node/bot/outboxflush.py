@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from aiogram.exceptions import TelegramRetryAfter
 from aiogram.types import InlineKeyboardMarkup, ReplyParameters
@@ -12,6 +12,7 @@ from aiogram.types import InlineKeyboardMarkup, ReplyParameters
 from sa_home_node.bot.notifier import Notifier
 from sa_home_node.bot.send import MAX_LEN, is_permanent_send_error
 from sa_home_node.bot.store_outbox import OutboxStore
+from sa_home_node.time import utc_now
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ async def flush_outbox(
     if _flush_lock.locked():
         return 0
     async with _flush_lock:
-        current = now() if callable(now) else (now or datetime.now(UTC))
+        current = now() if callable(now) else (now or utc_now())
         expired = await outbox.expire(current)
         if expired:
             log.info("outbox: протухло и удалено записей: %s", expired)

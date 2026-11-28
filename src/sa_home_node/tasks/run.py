@@ -4,6 +4,7 @@ from typing import Any
 
 from sa_home_node.db import Database
 from sa_home_node.plugins import ServiceContext
+from sa_home_node.services.readiness import ReadyMixin
 from sa_home_node.tasks.config import TasksConfig
 from sa_home_node.tasks.kinds import TIMER
 from sa_home_node.tasks.link import NodeLinkClient
@@ -15,7 +16,7 @@ from sa_home_node.wake.peers import MemoryWakeCache
 log = logging.getLogger(__name__)
 
 
-class OwnedTasksService(TasksService):
+class OwnedTasksService(ReadyMixin, TasksService):
     def __init__(
         self, config: TasksConfig, db: Database, link: NodeLinkClient, runner: TaskRunner, node: str
     ) -> None:
@@ -23,11 +24,6 @@ class OwnedTasksService(TasksService):
         self.db = db
         self.link = link
         self.runner = runner
-        self.ready = asyncio.Event()
-
-    async def run_command(self, action: str, args: dict[str, Any]) -> dict[str, Any]:
-        await self.ready.wait()
-        return await super().run_command(action, args)
 
 
 def make_handler(ctx: ServiceContext) -> TasksService:

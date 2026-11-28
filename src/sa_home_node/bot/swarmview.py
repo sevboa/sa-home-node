@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -18,6 +18,7 @@ from sa_home_node.monitor.models import KIND_CPU, KIND_GPU, POWER_UNEXPECTED, Po
 from sa_home_node.services.periodic import PEER_ERRORS
 from sa_home_node.swarm.kind import traits_for
 from sa_home_node.textfmt import format_duration
+from sa_home_node.time import utc_now
 from sa_home_node.wake.peers import NodeReport, collect_reports
 
 log = logging.getLogger(__name__)
@@ -148,7 +149,7 @@ def _parse_outage_safe(raw: dict[str, Any] | None) -> PowerEvent | None:
         return None
     return PowerEvent(
         kind=kind,
-        boot_at=boot_at or down_at or datetime.now(UTC),
+        boot_at=boot_at or down_at or utc_now(),
         down_at=down_at,
         up_at=up_at,
         down_approx=bool(raw.get("down_approx", False)),
@@ -253,6 +254,6 @@ async def build_swarm_view(
     reports = await collect_reports(node_link, own_state, with_monitor=True)
     if state is not None:
         await remember_wake_info(state, reports)
-    text = render_swarm(reports, wake, datetime.now(UTC))
+    text = render_swarm(reports, wake, utc_now())
     keyboard = await build_swarm_keyboard(subscription, wake, reports, state)
     return text, keyboard

@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 from sa_home_node.services.assignments import Assignment
 from sa_home_node.services.events import (
@@ -18,10 +17,6 @@ from sa_home_node.services.events import (
 )
 
 log = logging.getLogger(__name__)
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class SlotBase:

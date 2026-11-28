@@ -11,7 +11,7 @@ from sa_home_node.monitor.hostmodels import HostMetricReading
 from sa_home_node.monitor.models import DiskSummary, SensorReading, SmartSnapshot
 from sa_home_node.monitor.providers import SensorProvider
 from sa_home_node.monitor.sensors import cpu, disks, gpu, hostscan
-from sa_home_node.services.slot import utc_now
+from sa_home_node.time import utc_now
 
 T = TypeVar("T")
 

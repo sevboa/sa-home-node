@@ -201,6 +201,17 @@ PLUGIN = Plugin(name="svc", fixups=svc_fixups)
   `conn`, `transaction()`, `fetch_one`, `fetch_all`. Схему плагин применяет сам (`conn.executescript`).
 - `add_column_if_missing(db, table, column, decl)` — миграция «добавить столбец», `True`, если добавлен.
 
+### Готовность службы (`sa_home_node.services.readiness`)
+
+`ReadyMixin` ставится первым в базы класса обработчика службы (`class Owned(ReadyMixin, Service)`). Он создаёт
+`ready: asyncio.Event`, даёт `wait_ready()` и оборачивает `run_command`: команда ждёт `ready`, затем идёт в
+`super().run_command`. Функция `run` службы вызывает `handler.ready.set()` один раз, когда БД открыта и схема
+применена.
+
+### Время (`sa_home_node.time`)
+
+`utc_now()` → `datetime` в UTC с таймзоной — единая точка текущего времени для ядра и плагинов.
+
 ### Внешние команды из службы (`sa_home_node.process`)
 
 - `run(argv, *, timeout, input, stdout, stderr, env, cwd)` → `ProcResult(returncode, stdout, stderr)`
