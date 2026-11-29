@@ -12,6 +12,8 @@
 - `config_model` — pydantic-модель секции конфига `[<имя плагина>]` или `None`;
 - `services` — кортеж `ServiceSpec`;
 - `content_keys` — ключи контента вида `"<плагин>.<имя>"`, которые плагин требует;
+- `content_templates` — шаблоны контента `ключ → frozenset допустимых полей` (строка или файл `"плагин/путь"`),
+  проверяются при сборке контекста, см. [content](content.md);
 - `node_actions` — кортеж `NodeAction(spec, handler)`: действия службы `node`, регистрируются при старте ноды,
   видны в `describe` и вызываются с других нод через `command` на службу `node`;
 - `power_blockers` — кортеж асинхронных функций `() -> list[str]`: что мешает выключить машину (см. ниже);
@@ -246,7 +248,8 @@ PLUGIN = Plugin(name="svc", fixups=svc_fixups)
 
 - если у плагина есть `config_model` — `config.section(plugin.name, model)`,
   иначе `config = None`;
-- `content.require(plugin.content_keys)`;
+- `content.require(plugin.content_keys, plugin.content_templates)` — ключи и поля шаблонов, все ошибки одной
+  `ContentError`;
 - `ConfigError` и `ContentError` пробрасываются как есть;
 - `swarm` — передаётся в `ServiceContext.swarm` как есть.
 

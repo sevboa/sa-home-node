@@ -98,6 +98,7 @@ class Plugin:
     scrape_jobs: tuple[ScrapeJobSpec, ...] = ()
     dashboards: tuple[DashboardSpec, ...] = ()
     bot: BotSpec | None = None
+    content_templates: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
 
 def available() -> dict[str, EntryPoint]:
@@ -150,7 +151,7 @@ def make_context(
     section = None
     if plugin.config_model is not None:
         section = config.section(plugin.name, plugin.config_model)
-    content.require(plugin.content_keys)
+    content.require(plugin.content_keys, plugin.content_templates)
     state = NodeState.load(config.state_file)
     assigned = frozenset(a.service for a in effective_assignments(config.node.assignments, state.assignments))
     return ServiceContext(
