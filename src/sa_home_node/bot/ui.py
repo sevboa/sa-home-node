@@ -105,12 +105,12 @@ def nav_row(offset: int, size: int, total: int, callback: Callable[[int], str]) 
     return buttons
 
 
-async def redraw(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup | None) -> None:
+async def redraw(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup | None, **kwargs: Any) -> None:
     message = callback.message
     if message is None:
         return
     try:
-        await message.edit_text(text=text, reply_markup=markup)
+        await message.edit_text(text=text, reply_markup=markup, **kwargs)
     except TelegramBadRequest:
         pass
 
@@ -119,11 +119,12 @@ async def redraw_rich(
     callback: CallbackQuery,
     rich: InputRichMessage,
     markup: InlineKeyboardMarkup | None,
+    **kwargs: Any,
 ) -> None:
     message = callback.message
     if message is None:
         return
     try:
-        await message.edit_text(rich_message=rich, reply_markup=markup)
+        await message.edit_text(rich_message=rich, reply_markup=markup, **kwargs)
     except TelegramBadRequest:
         pass

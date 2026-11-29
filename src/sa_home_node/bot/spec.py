@@ -43,3 +43,4 @@ class BotSpec:
     on_start: Callable[[BotContext], Awaitable[None]] | None = None
     on_stop: Callable[[BotContext], Awaitable[None]] | None = None
     wake_guard: Callable[..., Any] | None = None
+    guest_usage: Callable[[int], Awaitable[str]] | None = None

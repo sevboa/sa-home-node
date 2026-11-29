@@ -16,7 +16,7 @@ from sa_home_node.bot.book import SubscriptionBook
 from sa_home_node.bot.broadcast import broadcast_system
 from sa_home_node.bot.commands import Registry
 from sa_home_node.bot.config import BotServiceConfig, load_bot_config
-from sa_home_node.bot.context import BotContext, OnAdmitted
+from sa_home_node.bot.context import BotContext, GuestUsage, OnAdmitted, no_guest_usage
 from sa_home_node.bot.db import AppState, open_bot_db
 from sa_home_node.bot.egress import DIRECT_PROBE_TIMEOUT_S
 from sa_home_node.bot.egressmanager import EgressManager, SwitchNotices, pick_startup_route, startup_routes
@@ -108,6 +108,28 @@ def _combined_guard(specs: Sequence[BotSpec]) -> WakeGuard | None:
         return None
 
     return check
+
+
+def _merged_guest_usage(specs: Sequence[BotSpec]) -> GuestUsage:
+    funcs = [spec.guest_usage for spec in specs if spec.guest_usage is not None]
+    if not funcs:
+        return no_guest_usage
+
+    async def call(chat_id: int) -> str:
+        parts: list[str] = []
+        for fn in funcs:
+            try:
+                result = await fn(chat_id)
+            except Exception:
+                log.exception("guest_usage function failed")
+                continue
+            if result:
+                parts.append(result)
+        if not parts:
+            return await no_guest_usage(chat_id)
+        return "\n\n".join(parts)
+
+    return call
 
 
 def _candidate_source(specs: Sequence[BotSpec], ctx: BotContext) -> CandidateSource:
@@ -226,6 +248,7 @@ async def run_bot(ctx: ServiceContext) -> bool:
             help_lines=tuple(line for spec in specs for line in spec.help_lines),
             on_admitted=_chained_admitted(specs),
             wake_guard=_combined_guard(specs),
+            guest_usage=_merged_guest_usage(specs),
             content=ctx.content,
             sections=ctx.plugin_sections,
         )
