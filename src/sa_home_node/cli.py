@@ -3,6 +3,7 @@ import asyncio
 import logging
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from sa_home_node.backup.cli import add_backup_parser
@@ -13,8 +14,9 @@ from sa_home_node.ctl import run as ctl_run
 from sa_home_node.ctl.cli import build_parser as build_ctl_parser
 from sa_home_node.fixups.runner import fix_command
 from sa_home_node.host import current
+from sa_home_node.migrate import check, unit
 from sa_home_node.node import run_node, run_service
-from sa_home_node.plugins import PluginError, available
+from sa_home_node.plugins import PluginError, available, load_plugins
 from sa_home_node.wizard.run import add_init_parser, run_init
 
 
@@ -42,10 +44,23 @@ def main(argv: list[str] | None = None) -> int:
     add_backup_parser(subparsers)
     subparsers.add_parser("ctl", help="консоль управления нодой")
     add_init_parser(subparsers)
+    migrate_parser = subparsers.add_parser("migrate", help="помощь при переезде с прототипа")
+    migrate_subparsers = migrate_parser.add_subparsers(dest="migrate_command")
+    migrate_check_parser = migrate_subparsers.add_parser("check", help="отчёт о потерях конфига прототипа")
+    migrate_check_parser.add_argument("--config", type=Path, required=True, help="путь к config.toml")
+    migrate_unit_parser = migrate_subparsers.add_parser("unit", help="юнит systemd пользователя для ноды")
+    migrate_unit_parser.add_argument("--config", type=Path, required=True, help="путь к config.toml")
+    migrate_unit_parser.add_argument(
+        "--write", action="store_true", help="записать юнит в ~/.config/systemd/user"
+    )
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 2
+    if args.command == "migrate":
+        if args.migrate_command == "unit":
+            return run_migrate_unit(args)
+        return run_migrate_check(args)
     if args.command == "plugins":
         names = sorted(available())
         if not names:
@@ -91,3 +106,33 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ошибка: {e}", file=sys.stderr)
         return 2
     return 0
+
+
+def run_migrate_unit(args: argparse.Namespace) -> int:
+    executable = str(Path(sys.argv[0]).resolve())
+    print(unit(args.config, args.write, executable))
+    return 0
+
+
+def run_migrate_check(args: argparse.Namespace) -> int:
+    path: Path = args.config
+    if not path.is_file():
+        print(f"Файл конфига не найден: {path}", file=sys.stderr)
+        return 2
+    with path.open("rb") as f:
+        raw = tomllib.load(f)
+    plugins = [*load_plugins([]), *(ep.load() for ep in available().values())]
+    report = check(raw, plugins)
+    print("Назначения служб ([node].assignments):")
+    for name, spec in report.assignments:
+        print(f"  {name}: {spec or 'нет плагина'}")
+    print("Секции конфига:")
+    for name, owner in report.sections:
+        print(f"  [{name}]: {owner or 'нет плагина'}")
+    if report.unknown_keys:
+        print("Неизвестные ключи:")
+        for key in report.unknown_keys:
+            print(f"  {key}")
+    if report.add_to_node:
+        print("Добавить в [node]: " + ", ".join(report.add_to_node))
+    return 0 if report.clean else 1

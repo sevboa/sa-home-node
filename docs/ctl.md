@@ -87,6 +87,15 @@ sa-home-node ctl update
 
 ---
 
+## `nodectl` — синоним `sa-home-node ctl`
+
+2026-11-30. Отдельный консольный скрипт `nodectl` (`sa_home_node.ctl.nodectl:main`,
+псевдоним `sa-home-node ctl`) добавлен для нод, которым не нужен полный CLI ядра:
+`main(argv)` строит тот же парсер через `build_parser("nodectl")` (те же флаги и
+подкоманды, `-n/--node` до подкоманды работает) и запускает `run` из
+`sa_home_node.ctl.run`, как ctl-ветка `sa_home_node.cli`. Корутина `run`
+ждётся через `asyncio.run`.
+
 ## `sa-home-node init` — мастер инициализации
 
 Точка входа: `sa_home_node.wizard.run:add_init_parser` → `sa_home_node.wizard.run:run_init(args, *, reply, interactive, host, run_step, fix, executable) -> int`.
