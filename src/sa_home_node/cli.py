@@ -16,6 +16,7 @@ from sa_home_node.fixups.runner import fix_command
 from sa_home_node.host import current
 from sa_home_node.migrate import check, unit
 from sa_home_node.migrate_data import SnapshotError, collect_snapshot, verify_manifest
+from sa_home_node.migrate_stand import StandError, deploy_stand
 from sa_home_node.node import run_node, run_service
 from sa_home_node.plugins import PluginError, available, load_plugins
 from sa_home_node.wizard.run import add_init_parser, run_init
@@ -64,6 +65,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     migrate_verify_parser.add_argument("--manifest", type=Path, required=True, help="путь к manifest.json")
     migrate_verify_parser.add_argument("--config", type=Path, required=True, help="путь к config.toml")
+    migrate_stand_parser = migrate_subparsers.add_parser("stand", help="развернуть снимок в каталог стенда")
+    migrate_stand_parser.add_argument(
+        "--config", type=Path, required=True, help="путь к config.toml снапшота"
+    )
+    migrate_stand_parser.add_argument("--dir", type=Path, required=True, help="рабочий каталог стенда")
+    migrate_stand_parser.add_argument("--force", action="store_true", help="переписать существующий каталог")
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -75,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_migrate_snapshot(args)
         if args.migrate_command == "verify":
             return run_migrate_verify(args)
+        if args.migrate_command == "stand":
+            return run_migrate_stand(args)
         return run_migrate_check(args)
     if args.command == "plugins":
         names = sorted(available())
@@ -182,4 +191,19 @@ def run_migrate_snapshot(args: argparse.Namespace) -> int:
     for item in manifest["excluded"]:
         print(f"не скопировано: {item['path']} ({item['size']} байт)")
     print(f"manifest: {args.out / 'manifest.json'}")
+    return 0
+
+
+def run_migrate_stand(args: argparse.Namespace) -> int:
+    executable = str(Path(sys.argv[0]).resolve())
+    config_path: Path = args.config
+    if not config_path.is_file():
+        print(f"Файл конфига не найден: {config_path}", file=sys.stderr)
+        return 2
+    plugins = [*load_plugins([]), *(ep.load() for ep in available().values())]
+    try:
+        deploy_stand(config_path, args.dir, plugins, executable, force=args.force)
+    except StandError as exc:
+        print(f"ошибка: {exc}", file=sys.stderr)
+        return 1
     return 0

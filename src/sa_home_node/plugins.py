@@ -99,6 +99,7 @@ class Plugin:
     dashboards: tuple[DashboardSpec, ...] = ()
     bot: BotSpec | None = None
     content_templates: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    stand_secrets: tuple[str, ...] = ()
 
 
 def available() -> dict[str, EntryPoint]:
