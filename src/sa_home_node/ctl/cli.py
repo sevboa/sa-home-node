@@ -2,22 +2,17 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sa_home_node.config import load_config
 from sa_home_node.proto.endpoints import Endpoint, parse_endpoint, resolve_endpoint
 from sa_home_node.swarm.config import swarm_section
 
+if TYPE_CHECKING:
+    from sa_home_node.plugins import CtlCommand
 
-def build_parser(prog: str) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog=prog, description="Консоль управления нодой sa-home.")
-    parser.add_argument("--config", "-c", type=Path, default=None, help="путь к config.toml")
-    parser.add_argument("--socket", "-s", default=None, help="endpoint ноды: путь сокета или tcp://host:port")
-    parser.add_argument(
-        "--node",
-        "-n",
-        default=None,
-        help="id удалённой ноды роя: запрос пойдёт через свою ноду",
-    )
+
+def _builtin_commands(parser: argparse.ArgumentParser) -> argparse._SubParsersAction:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("status", help="статус ноды и её служб")
@@ -70,6 +65,45 @@ def build_parser(prog: str) -> argparse.ArgumentParser:
     sub.add_parser("check_update", help="сверить работающую/установленную/доступную версии")
     sub.add_parser("update", help="pipx install --force до последнего тега (без рестарта процесса)")
 
+    return sub
+
+
+def builtin_names() -> frozenset[str]:
+    parser = argparse.ArgumentParser(prog="nodectl")
+    return frozenset(_builtin_commands(parser).choices)
+
+
+def plugin_commands() -> dict[str, CtlCommand]:
+    from sa_home_node import plugins
+
+    eps = plugins.available()
+    return {
+        command.name: command
+        for plugin in plugins.load_plugins(list(eps))
+        for command in plugin.ctl_commands
+    }
+
+
+def build_parser(prog: str) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=prog, description="Консоль управления нодой sa-home.")
+    parser.add_argument("--config", "-c", type=Path, default=None, help="путь к config.toml")
+    parser.add_argument("--socket", "-s", default=None, help="endpoint ноды: путь сокета или tcp://host:port")
+    parser.add_argument(
+        "--node",
+        "-n",
+        default=None,
+        help="id удалённой ноды роя: запрос пойдёт через свою ноду",
+    )
+    sub = _builtin_commands(parser)
+    commands = plugin_commands()
+    if commands:
+        group = parser.add_argument_group("Команды плагинов")
+        for name, command in commands.items():
+            p = sub.add_parser(name, help=command.help)
+            if command.add_arguments is not None:
+                command.add_arguments(p)
+            pseudo = sub._choices_actions.pop()
+            group._group_actions.append(pseudo)
     return parser
 
 

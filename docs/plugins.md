@@ -327,3 +327,22 @@ async def hello(ctx: ServiceContext) -> None:
 и набора дашбордов Grafana; формат `ScrapeJobSpec` и `DashboardSpec`, хелперы панелей — см. [metrics](metrics.md).
 
 Плагин `bot` (встроен) — оболочка Telegram-бота; плагины расширяют её через `Plugin.bot` (`BotSpec`: команды, роутеры, права гостей, маршруты событий, `guest_usage` — вклад плагина в карточку гостя `/guests`; `ui.redraw`/`redraw_rich` передают именованные параметры в `edit_text`, например `link_preview_options`), см. [bot](bot.md).
+
+## Команды консоли (2026-12-07)
+
+### Пример: команда `example_ping` в example-плагине (2026-12-07)
+
+Example-плагин объявляет команду консоли `example_ping` через `Plugin.ctl_commands`. Команда вызывает
+действие `example_ping` службы `node` через `CtlContext.call` и печатает результат в формате JSON.
+Это минимальный пример того, как плагин добавляет собственную команду в `nodectl`.
+
+## Команды консоли (2026-12-05)
+
+- `Plugin.ctl_commands` — кортеж `CtlCommand` (команда консоли плагина): `name` — имя команды, `help` —
+  описание для справки, `run(ctx, args) -> int` — исполнение, `add_arguments` — опциональная фабрика
+  аргументов подпарсера.
+- `CtlContext` — контекст команды: `config` (`NodeConfig`), `endpoint` ноды, `token` роя и
+  `call(service, action, args)` — вызов действия службы роя через ноду (клиент протокола создаётся
+  на вызов и закрывается).
+- Повтор имени команды между плагинами или совпадение со встроенной командой ctl — `PluginError` при
+  загрузке (`load_plugins`); справка и исполнение — см. [ctl](ctl.md).

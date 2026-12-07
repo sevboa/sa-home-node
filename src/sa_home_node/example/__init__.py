@@ -1,9 +1,10 @@
 import asyncio
+import json
 import logging
 
 from pydantic import BaseModel
 
-from sa_home_node.plugins import NodeAction, Plugin, ServiceContext, ServiceSpec
+from sa_home_node.plugins import CtlCommand, CtlContext, NodeAction, Plugin, ServiceContext, ServiceSpec
 from sa_home_node.proto.describe import (
     ActionParam,
     ActionSpec,
@@ -64,6 +65,18 @@ class EchoHandler:
         return {"text": args["text"]}
 
 
+async def _ctl_example_ping(ctx: CtlContext, args) -> int:
+    result = await ctx.call("node", "example_ping", {})
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+EXAMPLE_PING_CMD = CtlCommand(
+    name="example_ping",
+    help="Пинг примера",
+    run=_ctl_example_ping,
+)
+
 PLUGIN = Plugin(
     name="example",
     config_model=ExampleConfig,
@@ -88,4 +101,5 @@ PLUGIN = Plugin(
             example_ping,
         ),
     ),
+    ctl_commands=(EXAMPLE_PING_CMD,),
 )

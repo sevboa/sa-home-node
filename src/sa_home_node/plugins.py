@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
@@ -15,6 +16,7 @@ from sa_home_node.fixups.core import Fixup, FixupContext
 from sa_home_node.metrics.spec import DashboardSpec, ScrapeJobSpec
 from sa_home_node.monitor.providers import SensorProvider
 from sa_home_node.proto.actions import NodeAction
+from sa_home_node.proto.endpoints import Endpoint
 from sa_home_node.proto.server import ServiceHandler
 from sa_home_node.services.assignments import effective_assignments
 from sa_home_node.services.instances import InstanceMeta
@@ -82,6 +84,22 @@ class ReplicationHooks:
 
 
 @dataclass(frozen=True)
+class CtlContext:
+    config: NodeConfig
+    endpoint: Endpoint
+    token: str
+    call: Callable[[str, str, Mapping[str, object]], Awaitable[Mapping[str, object]]]
+
+
+@dataclass(frozen=True)
+class CtlCommand:
+    name: str
+    help: str
+    run: Callable[[CtlContext, argparse.Namespace], Awaitable[int]]
+    add_arguments: Callable[[argparse.ArgumentParser], None] | None = None
+
+
+@dataclass(frozen=True)
 class Plugin:
     name: str
     config_model: type[BaseModel] | None = None
@@ -98,6 +116,7 @@ class Plugin:
     scrape_jobs: tuple[ScrapeJobSpec, ...] = ()
     dashboards: tuple[DashboardSpec, ...] = ()
     bot: BotSpec | None = None
+    ctl_commands: tuple[CtlCommand, ...] = ()
     content_templates: Mapping[str, frozenset[str]] = field(default_factory=dict)
     stand_secrets: tuple[str, ...] = ()
 
@@ -113,12 +132,16 @@ def load_plugins(names: Iterable[str]) -> list[Plugin]:
     from sa_home_node.tasks.plugin import PLUGIN as TASKS
 
     names = list(names)
+    from sa_home_node.ctl.cli import builtin_names
+
+    builtins = builtin_names()
     seen: set[str] = {MONITOR.name, TASKS.name, METRICS.name, BOT.name}
     for name in names:
         if name in seen:
             raise PluginError(f"Повтор имени плагина: {name}")
         seen.add(name)
     eps = available()
+    seen_commands: set[str] = set()
     unknown = [n for n in names if n not in eps]
     if unknown:
         installed = ", ".join(sorted(eps)) or "нет"
@@ -131,6 +154,12 @@ def load_plugins(names: Iterable[str]) -> list[Plugin]:
             raise PluginError(f"Точка входа '{name}' не вернула Plugin: {plugin!r}")
         if plugin.name != name:
             raise PluginError(f"Имя плагина не совпадает с точкой входа: {plugin.name!r} != {name!r}")
+        for command in plugin.ctl_commands:
+            if command.name in builtins:
+                raise PluginError(f"Команда {command.name!r} совпадает со встроенной командой ctl")
+            if command.name in seen_commands:
+                raise PluginError(f"Повтор имени команды плагина: {command.name!r}")
+            seen_commands.add(command.name)
         section_names = {name for name, _ in plugin.sections}
         for spec in plugin.services:
             if spec.section and spec.section not in section_names:

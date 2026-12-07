@@ -3,10 +3,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from datetime import datetime
+from typing import TYPE_CHECKING
 
+from sa_home_node.config import load_config
 from sa_home_node.ctl.calls import parse_call_args, render_describe
-from sa_home_node.ctl.cli import resolve_target
+from sa_home_node.ctl.cli import plugin_commands, resolve_target
 from sa_home_node.ctl.render import (
     render_check_update,
     render_event,
@@ -14,13 +17,47 @@ from sa_home_node.ctl.render import (
     render_status,
     render_update_result,
 )
+from sa_home_node.plugins import CtlContext
 from sa_home_node.proto.client import ProtoClient
 from sa_home_node.proto.wire import Address, Envelope, ProtoError
+
+if TYPE_CHECKING:
+    from sa_home_node.plugins import CtlCommand
 
 NO_ARG_ACTIONS = ("restart_node", "poweroff", "reboot", "suspend")
 
 
+async def _run_plugin(args: argparse.Namespace, command: CtlCommand) -> int:
+    cfg = load_config(args.config)
+    endpoint, token = resolve_target(args)
+
+    async def call(
+        service: str, action: str, call_args: Mapping[str, object]
+    ) -> Mapping[str, object]:
+        client = ProtoClient(endpoint, token=token)
+        try:
+            await client.connect()
+            return await client.command(
+                action, call_args, dst=Address(node=args.node, service=service)
+            )
+        finally:
+            await client.close()
+
+    ctx = CtlContext(config=cfg, endpoint=endpoint, token=token, call=call)
+    try:
+        return await command.run(ctx, args)
+    except (ConnectionError, OSError, ProtoError) as exc:
+        print(f"Нода недоступна ({endpoint}): {exc}", file=sys.stderr)
+        return 1
+    except TimeoutError:
+        print("Нода не ответила вовремя — попробуйте ещё раз.", file=sys.stderr)
+        return 1
+
+
 async def run(args: argparse.Namespace) -> int:
+    command = plugin_commands().get(args.command)
+    if command is not None:
+        return await _run_plugin(args, command)
     endpoint, token = resolve_target(args)
     dst = Address(node=args.node, service="node") if args.node else None
 
