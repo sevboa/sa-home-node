@@ -19,6 +19,7 @@ _KNOWN_KEYS = frozenset(
         "working",
         "capabilities",
         "actions",
+        "park",
     }
 )
 
@@ -151,12 +152,15 @@ class ServiceDescription:
     info: ServiceInfo
     capabilities: tuple[str, ...] = ()
     actions: tuple[ActionSpec, ...] = ()
+    park: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     def to_payload(self) -> dict[str, Any]:
         payload = self.info.to_payload()
         payload["capabilities"] = list(self.capabilities)
         payload["actions"] = [a.to_dict() for a in self.actions]
+        if self.park is not None:
+            payload["park"] = self.park
         payload.update(self.extra)
         return payload
 
@@ -168,6 +172,7 @@ class ServiceDescription:
                 info=ServiceInfo.from_payload(payload),
                 capabilities=tuple(str(c) for c in payload.get("capabilities", [])),
                 actions=tuple(ActionSpec.from_dict(a) for a in payload.get("actions", [])),
+                park=(str(payload["park"]) if payload.get("park") is not None else None),
                 extra=extra,
             )
         except (KeyError, TypeError) as exc:

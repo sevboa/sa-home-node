@@ -6,7 +6,15 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from sa_home_node import host
-from sa_home_node.proto.describe import ActionSpec
+from sa_home_node.proto.describe import ActionSpec, ServiceDescription
+from sa_home_node.proto.wire import (
+    ERR_UNAVAILABLE,
+    MSG_COMMAND,
+    MSG_DESCRIBE,
+    Address,
+    ProtoError,
+    make_request,
+)
 from sa_home_node.swarm.kind import traits_for
 from sa_home_node.swarm.router import NodeRouter
 from sa_home_node.swarm.service import NodeService
@@ -27,6 +35,7 @@ RESTART_NODE_TITLE = "🔄 Перезапустить ноду"
 POWER_DELAY_S = 1.0
 RESTART_DEFER_POLL_S = 30.0
 RESTART_DEFER_MAX_S = 1800.0
+PARK_TIMEOUT_S = 5.0
 ARG_FORCE = "force"
 ARG_IF_IDLE = "if_idle"
 
@@ -173,19 +182,28 @@ class PowerActions:
         busy = [] if force else self._working_or_idle()
         if not (busy or waiting):
             return self._restart_now()
+        parked: list[str] = []
         if not waiting:
             log.warning(
                 "Запрошен само-рестарт ноды, службы заняты (%s) — жду до %.0f с",
                 ", ".join(busy),
                 RESTART_DEFER_MAX_S,
             )
+            parked = await self._park_busy(busy)
             self._restart_wait = asyncio.ensure_future(self._restart_when_idle())
             self._restart_wait.set_name("restart-node-wait")
         busy = busy or self._working_or_idle()
         message = (
             f"рестарт отложен до освобождения: {', '.join(busy)}" if busy else "ожидание рестарта уже идёт"
         )
-        return {"deferred": busy, "max_wait_s": RESTART_DEFER_MAX_S, "message": message}
+        reply: dict[str, Any] = {
+            "deferred": busy,
+            "max_wait_s": RESTART_DEFER_MAX_S,
+            "message": message,
+        }
+        if parked:
+            reply["parked"] = parked
+        return reply
 
     def _working_or_idle(self) -> list[str]:
         try:
@@ -202,6 +220,32 @@ class PowerActions:
 
         self._later("restart-node", work)
         return {"scheduled": ACTION_RESTART_NODE, "delay_s": POWER_DELAY_S}
+
+    async def _ask(self, name: str, type_: str, payload: dict[str, Any]) -> dict[str, Any]:
+        env = make_request(type_, payload, dst=Address(service=name), timeout_s=PARK_TIMEOUT_S)
+        response = await self._router.route(env)
+        if response is None or response.ok is not True:
+            raise ProtoError(ERR_UNAVAILABLE, f"служба {name} не ответила")
+        return response.payload
+
+    async def _park_busy(self, busy: list[str]) -> list[str]:
+        parked: list[str] = []
+        for name in busy:
+            try:
+                park = ServiceDescription.from_payload(await self._ask(name, MSG_DESCRIBE, {})).park
+            except Exception as exc:  # noqa: BLE001
+                log.warning(
+                    "Не удалось описать службу %s перед парковкой: describe сломан: %s", name, exc
+                )
+                continue
+            if park is None:
+                continue
+            try:
+                await self._ask(name, MSG_COMMAND, {"action": park, "args": {}})
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Не удалось запарковать службу %s: команда сломана: %s", name, exc)
+            parked.append(name)
+        return parked
 
     async def _restart_when_idle(self) -> None:
         try:
