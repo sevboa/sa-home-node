@@ -38,12 +38,15 @@ class NodeSection(BaseModel):
         return value
 
 
+class ContentSection(BaseModel):
+    source: bool = False
+
+
 @dataclass
 class NodeConfig:
     path: Path
     node: NodeSection
     sections: dict[str, dict]
-
     @property
     def _base(self) -> Path:
         return self.path.parent

@@ -21,6 +21,10 @@ class ContentStore:
         self._cache: dict[str, Mapping[str, object]] = {}
         self._files: dict[str, str] = {}
 
+    def reload(self) -> None:
+        self._cache.clear()
+        self._files.clear()
+
     def get(self, key: str, default: object = None) -> object:
         value = self._lookup(key)
         return default if value is _MISSING else value

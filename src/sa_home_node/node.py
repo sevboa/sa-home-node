@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from sa_home_node.backup.hooks import backup_hooks
-from sa_home_node.config import NodeConfig, load_config
+from sa_home_node.config import ContentSection, NodeConfig, load_config
 from sa_home_node.content import ContentStore
 from sa_home_node.host import current
 from sa_home_node.host.base import install_stop_handlers
@@ -14,9 +14,15 @@ from sa_home_node.lifecycle.power import register_power
 from sa_home_node.lifecycle.shutdown import STEP_TIMEOUT_S, ShutdownBudget, arm_hard_exit
 from sa_home_node.lifecycle.update import origin_repo_url, register_update
 from sa_home_node.plugins import PluginError, ServiceContext, ServiceFenced, load_plugins, make_context
+from sa_home_node.proto.describe import ActionParam, ActionSpec
 from sa_home_node.proto.server import ProtoServer
 from sa_home_node.services.actions import local_target, register_supervisor
 from sa_home_node.services.assignments import effective, parse_valid
+from sa_home_node.services.content_replication import (
+    ACTION_GET_CONTENT_FILE,
+    CONTENT_FILES,
+    ContentReplicator,
+)
 from sa_home_node.services.events import FENCED_EXIT_CODE, EventEmitter
 from sa_home_node.services.inproc import InProcessService
 from sa_home_node.services.instances import INSTANCES_DIRNAME, InstanceStore
@@ -150,6 +156,17 @@ async def run_node(
         ],
         poll_interval_s=tuning.replication_poll_interval_s,
     )
+    content_replicator = ContentReplicator(
+        cfg.node.id,
+        cfg.content_dir,
+        supervisor,
+        table,
+        source=cfg.section("content", ContentSection).source,
+        store=content,
+        router=router,
+        emit=swarm.emit,
+        subscribe=swarm.subscribe,
+    )
     lease = LeaseManager(
         cfg.node.id,
         cfg.node.kind,
@@ -174,6 +191,18 @@ async def run_node(
         replicator=replicator,
         config=cfg,
     )
+    node_service.state_parts[CONTENT_FILES] = content_replicator.content_entries
+    path_param = ActionParam(name="path", required=True, title="Путь")
+    offset_param = ActionParam(name="offset", required=True, title="Смещение")
+    length_param = ActionParam(name="length", required=True, title="Длина")
+    node_service.actions.add(
+        ActionSpec(
+            id=ACTION_GET_CONTENT_FILE,
+            title="📄 Файл контента",
+            params=(path_param, offset_param, length_param),
+        ),
+        content_replicator.get_content_file,
+    )
     register_power(
         node_service,
         kind=cfg.node.kind,
@@ -195,6 +224,7 @@ async def run_node(
             if target is not None:
                 await router.add_local_service(spec.name, target)
         await replicator.start()
+        await content_replicator.start()
         await supervisor.start_all()
         await lease.start()
         log.info(
@@ -213,6 +243,7 @@ async def run_node(
         await budget.step("прощание с роем", swarm.farewell())
         await budget.step("аренда лидерства", lease.stop())
         await budget.step("репликация настроек", replicator.stop())
+        await budget.step("репликация контента", content_replicator.stop())
         await budget.step(
             "останов служб", supervisor.stop_all(), timeout=cfg.node.stop_timeout_s + STEP_TIMEOUT_S
         )
