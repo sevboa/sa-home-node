@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
@@ -26,6 +27,7 @@ from sa_home_node.swarm.state import NodeState
 from sa_home_node.tasks.kinds import TaskKind
 
 ENTRY_POINT_GROUP = "sa_home_node.plugins"
+LAZY_FIELDS = frozenset({"bot", "fixups", "backup", "scrape_jobs", "dashboards", "ctl_commands"})
 
 
 class PluginError(RuntimeError):
@@ -108,30 +110,42 @@ class Plugin:
     node_actions: tuple[NodeAction, ...] = ()
     power_blockers: tuple[Callable[[], Awaitable[list[str]]], ...] = ()
     replication_hooks: ReplicationHooks | None = None
-    fixups: Callable[[FixupContext], Sequence[Fixup]] | None = None
+    fixups: Callable[[FixupContext], Sequence[Fixup]] | str | None = None
     sections: tuple[tuple[str, type[BaseModel]], ...] = ()
     sensor_providers: tuple[Callable[[ServiceContext], SensorProvider], ...] = ()
-    backup: BackupSpec | None = None
+    backup: BackupSpec | str | None = None
     task_kinds: tuple[TaskKind, ...] = ()
-    scrape_jobs: tuple[ScrapeJobSpec, ...] = ()
-    dashboards: tuple[DashboardSpec, ...] = ()
-    bot: BotSpec | None = None
-    ctl_commands: tuple[CtlCommand, ...] = ()
+    scrape_jobs: tuple[ScrapeJobSpec, ...] | str = ()
+    dashboards: tuple[DashboardSpec, ...] | str = ()
+    bot: BotSpec | str | None = None
+    ctl_commands: tuple[CtlCommand, ...] | str = ()
     content_templates: Mapping[str, frozenset[str]] = field(default_factory=dict)
     stand_secrets: tuple[str, ...] = ()
+
+    def __getattribute__(self, name: str):
+        value = object.__getattribute__(self, name)
+        if name in LAZY_FIELDS and isinstance(value, str):
+            value = resolve_reference(value)
+            object.__setattr__(self, name, value)
+        return value
+
+
+def resolve_reference(reference: str):
+    module_name, _, attribute = reference.partition(":")
+    return getattr(importlib.import_module(module_name), attribute)
 
 
 def available() -> dict[str, EntryPoint]:
     return {ep.name: ep for ep in entry_points(group=ENTRY_POINT_GROUP)}
 
 
-def load_plugins(names: Iterable[str]) -> list[Plugin]:
+def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugin]:
     from sa_home_node.bot.plugin import PLUGIN as BOT
     from sa_home_node.metrics.plugin import PLUGIN as METRICS
     from sa_home_node.monitor.plugin import PLUGIN as MONITOR
     from sa_home_node.tasks.plugin import PLUGIN as TASKS
 
-    names = list(names)
+    names = [name for name in names if only is None or name == only]
     from sa_home_node.ctl.cli import builtin_names
 
     builtins = builtin_names()
@@ -154,7 +168,7 @@ def load_plugins(names: Iterable[str]) -> list[Plugin]:
             raise PluginError(f"Точка входа '{name}' не вернула Plugin: {plugin!r}")
         if plugin.name != name:
             raise PluginError(f"Имя плагина не совпадает с точкой входа: {plugin.name!r} != {name!r}")
-        for command in plugin.ctl_commands:
+        for command in plugin.ctl_commands if only is None else ():
             if command.name in builtins:
                 raise PluginError(f"Команда {command.name!r} совпадает со встроенной командой ctl")
             if command.name in seen_commands:
@@ -168,6 +182,8 @@ def load_plugins(names: Iterable[str]) -> list[Plugin]:
                     f"{spec.section!r}; объявлены: {', '.join(sorted(section_names)) or 'нет'}"
                 )
         result.append(plugin)
+    if only is not None:
+        return [plugin for plugin in result if plugin.name == only]
     return result
 
 

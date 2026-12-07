@@ -81,7 +81,7 @@ async def test_start_and_cancel_order(tmp_path, monkeypatch, sock_dir):
         ev = asyncio.Event()
         started_evs.append(ev)
         plugins.append(make_plugin(name, make_service(name, started, cancelled, ev)))
-    monkeypatch.setattr(node, "load_plugins", lambda names: plugins)
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: plugins)
     stop = asyncio.Event()
     task = asyncio.create_task(node.run_node(cfg, stop=stop))
     for ev in started_evs:
@@ -104,7 +104,7 @@ async def test_state_assignments_and_only_assigned_start(tmp_path, monkeypatch, 
         make_plugin("p1", make_service("p1", started, [], ev)),
         make_plugin("p2", make_service("p2", started, [], asyncio.Event())),
     ]
-    monkeypatch.setattr(node, "load_plugins", lambda names: plugins)
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: plugins)
     stop = asyncio.Event()
     task = asyncio.create_task(node.run_node(cfg, stop=stop))
     await ev.wait()
@@ -125,7 +125,7 @@ async def test_instance_service_gets_package_path(tmp_path, monkeypatch, sock_di
         ev.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(node, "load_plugins", lambda names: [make_plugin("p1", svc)])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [make_plugin("p1", svc)])
     stop = asyncio.Event()
     task = asyncio.create_task(node.run_node(cfg, stop=stop))
     await asyncio.wait_for(ev.wait(), timeout=5)
@@ -139,7 +139,7 @@ async def test_restart_node_returns_true(tmp_path, monkeypatch, sock_dir):
     monkeypatch.chdir(tmp_path)
     cfg = write_config(tmp_path, sock_dir, ["p1"], ["p1-s"])
     plugin = make_plugin("p1", make_service("p1", [], [], asyncio.Event()))
-    monkeypatch.setattr(node, "load_plugins", lambda names: [plugin])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     task = asyncio.create_task(node.run_node(cfg, stop=asyncio.Event()))
     sock = Path(sock_dir) / "node.sock"
     assert await wait_for(lambda: os.path.exists(sock), timeout=5)
@@ -165,7 +165,7 @@ async def test_restarts_failed_service(tmp_path, monkeypatch, sock_dir):
         stop.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(node, "load_plugins", lambda names: [make_plugin("p1", svc)])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [make_plugin("p1", svc)])
     await node.run_node(cfg, stop=stop, restart_delay_s=0.0)
     assert len(runs) >= 2
 
@@ -184,7 +184,7 @@ async def test_error_before_services_start(tmp_path, monkeypatch, sock_dir, kind
         plugin = Plugin(name="p1", services=(ServiceSpec("s", svc),), content_keys=("p1.k",))
         raises, match = ContentError, "не найден"
     cfg = write_config(tmp_path, sock_dir, ["p1"], ["s"])
-    monkeypatch.setattr(node, "load_plugins", lambda names: [plugin])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     with pytest.raises(raises, match=match):
         await node.run_node(cfg, stop=asyncio.Event())
     assert not started
@@ -214,7 +214,7 @@ async def test_node_with_swarm_api_and_node_actions(tmp_path, monkeypatch, sock_
             ),
         ),
     )
-    monkeypatch.setattr(node, "load_plugins", lambda names: [plugin])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     seen = []
 
     async def on_event(env):
@@ -263,14 +263,14 @@ def test_slot_factory_picks_process_or_embedded(tmp_path, sock_dir):
     proc = factory(table.spec("proc"), parse("proc@one"))
     emb = factory(table.spec("emb"), parse("emb"))
     assert isinstance(proc, ProcessService)
-    assert (proc.name, proc._argv) == ("proc@one", process_argv("proc", "one", str(cfg.path)))
+    assert (proc.name, proc._argv) == ("proc@one", process_argv("proc", "one", str(cfg.path), plugin="p1"))
     assert isinstance(emb, InProcessService)
     assert emb.ctx.package_path is None
 
 
 async def test_run_service_unknown(tmp_path, monkeypatch, sock_dir):
     cfg = write_config(tmp_path, sock_dir, ["p1"])
-    monkeypatch.setattr(node, "load_plugins", lambda names: [make_plugin("p1", _noop_svc)])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [make_plugin("p1", _noop_svc)])
     with pytest.raises(PluginError, match="нет процессной службы: hello"):
         await node.run_service("hello", config_path=cfg, stop=asyncio.Event())
 
@@ -278,7 +278,7 @@ async def test_run_service_unknown(tmp_path, monkeypatch, sock_dir):
 def patch_service(monkeypatch, tmp_path, sock_dir, run):
     monkeypatch.chdir(tmp_path)
     plugin = make_plugin("p1", _noop_svc)
-    monkeypatch.setattr(node, "load_plugins", lambda names: [plugin])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     monkeypatch.setattr(
         node.ServiceTable, "spec", lambda self, name: ServiceSpec(name="hello", run=run, process=True)
     )

@@ -89,7 +89,7 @@ async def test_run_service_passes_token_and_broadcast(tmp_path, monkeypatch):
         name="svc", run=run, process=True, handler=lambda ctx: handler, endpoint=lambda c: "./svc.sock"
     )
     plugin = Plugin(name="p", services=(spec,))
-    monkeypatch.setattr(node, "load_plugins", lambda names: [plugin])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     monkeypatch.setattr(node, "ProtoServer", FakeServer)
     path = write_cfg(tmp_path, '\n[swarm]\ntoken = "tok"\n')
     assert await node.run_service("svc", config_path=path, stop=asyncio.Event()) == 0

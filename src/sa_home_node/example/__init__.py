@@ -77,6 +77,8 @@ EXAMPLE_PING_CMD = CtlCommand(
     run=_ctl_example_ping,
 )
 
+EXAMPLE_CTL_COMMANDS = (EXAMPLE_PING_CMD,)
+
 PLUGIN = Plugin(
     name="example",
     config_model=ExampleConfig,
@@ -101,5 +103,5 @@ PLUGIN = Plugin(
             example_ping,
         ),
     ),
-    ctl_commands=(EXAMPLE_PING_CMD,),
+    ctl_commands="sa_home_node.example:EXAMPLE_CTL_COMMANDS",
 )

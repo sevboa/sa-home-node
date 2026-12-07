@@ -35,7 +35,7 @@ def test_run_passes_config(monkeypatch, tmp_path):
 def test_service_passes_config(monkeypatch, tmp_path, code):
     called = []
 
-    async def run_service(name, instance, config_path):
+    async def run_service(name, instance, config_path, plugin=None):
         called.append((name, instance, config_path))
         return code
 
@@ -100,7 +100,7 @@ def test_run_node_ignores_fixups(tmp_path, monkeypatch):
         raise AssertionError("fixup called")
 
     plugin = Plugin("pl", fixups=lambda ctx: [Fixup("t", "T", trap, trap)])
-    monkeypatch.setattr(node, "load_plugins", lambda names: [plugin])
+    monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     path = tmp_path / "config.toml"
     path.write_text(f'[node]\nid = "node-a"\ndata_dir = "{tmp_path}"\nplugins = ["pl"]\nsocket = "{tmp_path}/s.sock"\n')
     import asyncio

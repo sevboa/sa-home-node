@@ -74,7 +74,8 @@ def make_slot_factory(
             "on_spawned": on_spawned,
         }
         if spec.process:
-            argv = process_argv(spec.name, assignment.instance, str(config.path))
+            plugin_name = table.plugin_of(spec.name).name
+            argv = process_argv(spec.name, assignment.instance, str(config.path), plugin=plugin_name)
             return ProcessService(assignment.key, argv, **common)
         base = contexts[table.plugin_of(spec.name).name]
         return InProcessService(spec, with_instance(base, store, spec.name, assignment.instance), **common)
@@ -267,10 +268,11 @@ async def run_node(
 
 
 async def run_service(
-    name: str, instance: str = "", config_path: Path | None = None, stop: asyncio.Event | None = None
+    name: str, instance: str = "", config_path: Path | None = None, stop: asyncio.Event | None = None,
+    plugin: str | None = None,
 ) -> int:
     cfg = load_config(config_path)
-    plugins = load_plugins(cfg.node.plugins)
+    plugins = load_plugins(cfg.node.plugins, only=plugin)
     content = ContentStore(cfg.content_dir)
     table = ServiceTable(plugins)
     spec = table.spec(name)

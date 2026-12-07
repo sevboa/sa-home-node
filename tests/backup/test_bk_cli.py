@@ -4,11 +4,11 @@ import stat
 from typing import ClassVar
 
 import pytest
+from test_bk_restore import Keeper, make_spec
 
 from sa_home_node.backup import cli, sealed
 from sa_home_node.plugins import Plugin
 from sa_home_node.proto.wire import ProtoError
-from tests.backup.test_bk_restore import Keeper, make_spec
 
 
 class FakeClient:

@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     service_parser.add_argument("name", help="имя службы")
     service_parser.add_argument("--instance", default="", help="имя экземпляра")
     service_parser.add_argument("--config", type=Path, default=None, help="путь к config.toml")
+    service_parser.add_argument("--plugin", default=None, help="имя плагина-владельца службы")
     fix_parser = subparsers.add_parser("fix", help="применить фиксапы")
     fix_parser.add_argument("--config", type=Path, default=None, help="путь к config.toml")
     fix_parser.add_argument("--list", dest="list_only", action="store_true", help="показать список фиксапов")
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
             if asyncio.run(run_node(args.config)):
                 return current().self_restart(sys.argv)
         else:
-            return asyncio.run(run_service(args.name, args.instance, args.config))
+            return asyncio.run(run_service(args.name, args.instance, args.config, plugin=args.plugin))
     except (ConfigError, ContentError, PluginError) as e:
         print(f"ошибка: {e}", file=sys.stderr)
         return 2

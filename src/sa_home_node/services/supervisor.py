@@ -16,12 +16,14 @@ log = logging.getLogger(__name__)
 SlotFactory = Callable[[ServiceSpec, Assignment], SlotBase]
 
 
-def process_argv(service: str, instance: str, config_path: str | None) -> list[str]:
+def process_argv(service: str, instance: str, config_path: str | None, plugin: str | None = None) -> list[str]:
     argv = [sys.executable, "-m", "sa_home_node", "service", service]
     if instance:
         argv.append(f"--instance={instance}")
     if config_path is not None:
         argv += ["--config", config_path]
+    if plugin is not None:
+        argv.append(f"--plugin={plugin}")
     return argv
 
 

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import pytest
+from support import wait_for
 
 from sa_home_node.proto.describe import ServiceDescription, ServiceInfo
 from sa_home_node.proto.server import ProtoServer
-from tests.support import wait_for
 
 
 def nb():

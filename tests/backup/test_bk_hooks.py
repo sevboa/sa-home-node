@@ -1,13 +1,13 @@
 from dataclasses import replace
 
 import pytest
+from test_bk_identity import Collector, make_spec
 
 from sa_home_node.backup import sealed
 from sa_home_node.backup.hooks import backup_hooks
 from sa_home_node.config import NodeConfig, NodeSection
 from sa_home_node.plugins import Plugin
 from sa_home_node.services.instances import InstanceStore
-from tests.backup.test_bk_identity import Collector, make_spec
 
 
 def make_config(tmp_path, **backup):
