@@ -10,6 +10,7 @@ from sa_home_node.config import ContentSection, NodeConfig, load_config
 from sa_home_node.content import ContentStore
 from sa_home_node.host import current
 from sa_home_node.host.base import install_stop_handlers
+from sa_home_node.lifecycle.dist import WheelReplicator, register_dist
 from sa_home_node.lifecycle.power import register_power
 from sa_home_node.lifecycle.shutdown import STEP_TIMEOUT_S, ShutdownBudget, arm_hard_exit
 from sa_home_node.lifecycle.update import origin_repo_url, register_update
@@ -214,6 +215,12 @@ async def run_node(
     register_wake(node_service)
     register_update(node_service, repo=origin_repo_url(), emit=swarm.emit)
 
+    wheel_replicator = WheelReplicator(
+        cfg.node.id, cfg, router=router,
+        poll_interval_s=tuning.replication_poll_interval_s,
+    )
+    register_dist(node_service, cfg, replicator=wheel_replicator)
+
     try:
         await swarm.start()
         for assignment in parse_valid(assignments):
@@ -227,6 +234,7 @@ async def run_node(
         await content_replicator.start()
         await supervisor.start_all()
         await lease.start()
+        await wheel_replicator.start()
         log.info(
             "Нода %s запущена: службы [%s], соседи [%s]",
             cfg.node.id,
@@ -243,6 +251,7 @@ async def run_node(
         await budget.step("прощание с роем", swarm.farewell())
         await budget.step("аренда лидерства", lease.stop())
         await budget.step("репликация настроек", replicator.stop())
+        await budget.step("репликация колёс", wheel_replicator.stop())
         await budget.step("репликация контента", content_replicator.stop())
         await budget.step(
             "останов служб", supervisor.stop_all(), timeout=cfg.node.stop_timeout_s + STEP_TIMEOUT_S

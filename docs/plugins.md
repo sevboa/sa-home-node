@@ -275,6 +275,46 @@ example = "my_pkg.plugin:PLUGIN"
 проверяются: наличие имени среди точек входа, отсутствие повторов,
 тип результата `load()` и совпадение `plugin.name` с именем точки входа.
 
+## Сборка колеса плагина (`sa_home_node.lifecycle.build`, 2026-12-03)
+
+`sa-home-node plugins build КЛОН ТЕГ [--out КАТАЛОГ]` собирает колесо
+приватного плагина из клона репозитория на теге (функция `build_wheels`
+в `lifecycle/build.py`, она же доступна как `sa_home_node.wheels`):
+
+- `git checkout --detach ТЕГ` в клоне (таймаут 30 с), чтение
+  `pyproject.toml` — имя и версия пакета;
+- сборка `python -m build --wheel --no-isolate --output .` в клоне
+  (таймаут 600 с);
+- файл колеса переносится в каталог, запись
+  `{package, version, sha256, файл}` дописывается в `wheels.json`
+  каталога (список, JSON);
+- повтор той же версии ничего не строит и не пишет (по имени и версии
+  пакета в записи);
+- каталог по умолчанию — `wheels/` рядом с конфигом ноды
+  (`~/.config/sa-home-bot/wheels`).
+
+Коды выхода: 0 — построено или уже есть; 2 — сбой `git checkout`,
+сборки или не один файл колеса после сборки.
+
+## Репликация колёс плагинов (`lifecycle/dist.py`, 2026-12-07)
+
+Ноды забирают недостающие колёса плагинов от раздатчика (`[plugins_dist] source = true`) и устанавливают
+их в окружение ядра. Секция `[plugins_dist]` в конфиге:
+
+- `source` (bool) — нода-раздатчик: объявляет каталог (`plugins_dist` в состоянии) и действие
+  `get_plugin_wheel`;
+- `offline` (bool) — получатель ставит колёса из локального каталога `wheels/` без сети
+  (`pip install --no-index --find-links`).
+
+Каталог — `wheels/` рядом с конфигом, формат `wheels.json` — тот же, что создаёт `plugins build`.
+
+`WheelReplicator` (наследник `Periodic`) опрашивает соседей через `get_state`, находит каталог, забирает
+колёса через `get_plugin_wheel`, проверяет sha256 и ставит через `pip install`. Повтор той же версии
+пропускается. При `offline = true` — один вызов с `--no-index --find-links` на локальный каталог.
+
+`register_dist(node_service, cfg, replicator)` — регистрация вкладов состояния (`plugin_wheels`,
+`plugins_dist`) и действия `get_plugin_wheel`. Подробности — [lifecycle](lifecycle.md).
+
 ## Пример (`sa_home_node.example`)
 
 Минимальный плагин, он же документация API (`src/sa_home_node/example/`,

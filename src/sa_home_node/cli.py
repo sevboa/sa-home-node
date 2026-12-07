@@ -14,6 +14,8 @@ from sa_home_node.ctl import run as ctl_run
 from sa_home_node.ctl.cli import build_parser as build_ctl_parser
 from sa_home_node.fixups.runner import fix_command
 from sa_home_node.host import current
+from sa_home_node.lifecycle.build import add_build_parser
+from sa_home_node.lifecycle.build import run as run_build
 from sa_home_node.migrate import check, unit
 from sa_home_node.migrate_data import SnapshotError, collect_snapshot, verify_manifest
 from sa_home_node.migrate_stand import StandError, deploy_stand
@@ -42,7 +44,9 @@ def main(argv: list[str] | None = None) -> int:
     fix_parser.add_argument("--list", dest="list_only", action="store_true", help="показать список фиксапов")
     fix_parser.add_argument("--dry-run", action="store_true", help="только проверить, ничего не применять")
     fix_parser.add_argument("--only", default="", help="id фиксапов через запятую")
-    subparsers.add_parser("plugins", help="список установленных плагинов")
+    plugins_parser = subparsers.add_parser("plugins", help="список установленных плагинов")
+    plugins_subparsers = plugins_parser.add_subparsers(dest="plugins_command")
+    add_build_parser(plugins_subparsers)
     add_backup_parser(subparsers)
     subparsers.add_parser("ctl", help="консоль управления нодой")
     add_init_parser(subparsers)
@@ -86,6 +90,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_migrate_stand(args)
         return run_migrate_check(args)
     if args.command == "plugins":
+        if args.plugins_command == "build":
+            return run_build(args)
         names = sorted(available())
         if not names:
             print("плагины не установлены")

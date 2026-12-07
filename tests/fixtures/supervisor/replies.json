@@ -340,7 +340,8 @@
         "repo": "https://example.invalid/sa-home-node.git",
         "running": "1.1.0",
         "installed": "1.1.0",
-        "latest": "1.2.0"
+        "latest": "1.2.0",
+        "plugins": []
       }
     },
     {

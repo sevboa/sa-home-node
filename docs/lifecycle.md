@@ -108,8 +108,10 @@ power_controllable, request_restart, router, blockers)` (необязатель�
 разработки); при `None` ничего не объявляется. `emit` — отправитель событий, `run` подменяет запуск процесса
 (принимает `timeout` и `env`, по умолчанию `run_command`).
 
-- `check_update` — `{repo, running, installed, latest}`: `running` — версия работающего процесса,
-  `installed` — версия на диске, `latest` — старший тег `vX.Y.Z` из `git ls-remote --tags --refs` без `v`.
+- `check_update` — `{repo, running, installed, latest, plugins}`: `running` — версия работающего
+  процесса, `installed` — версия на диске, `latest` — старший тег `vX.Y.Z` из `git ls-remote --tags --refs`
+  без `v`, `plugins` — список установленных пакетов плагинов `[{package, version}]`, собранный через
+  `importlib.metadata.entry_points(group="sa_home_node.plugins")`.
   Теги сравниваются по числовым компонентам, не по строке. Нет сети или тегов — ошибка `internal`
   «не удалось проверить обновления (сеть?)».
 - `update` — если версия на диске уже равна последней, ответ `{up_to_date, version, restart_required}`, где
@@ -127,3 +129,48 @@ power_controllable, request_restart, router, blockers)` (необязатель�
 - Событие `update_finished {ok, version, error}` после установки; то же значение лежит в `last`.
 - Вклад `update` в `get_state`: `{running, installed, restart_required, last}`; `restart_required` истинно,
   когда версия на диске известна и отличается от работающей.
+
+## Репликация колёс плагинов (`lifecycle/dist.py`, 2026-12-07)
+
+`WheelReplicator` — периодический репликатор, который забирает недостающие колёса плагинов с ноды-раздатчика
+и устанавливает их в окружение ядра. Секция конфига `[plugins_dist]`:
+
+- `source` (bool, по умолчанию `false`) — нода является раздатчиком: объявляет каталог колёс (`plugins_dist`
+  в состоянии) и действие `get_plugin_wheel` для выдачи колеса по запросу;
+- `offline` (bool, по умолчанию `false`) — получатель устанавливает колёса из локального каталога `wheels/`
+  без обращения к сети (`--no-index --find-links`).
+
+Каталог колёс — `<каталог конфига>/wheels/`, рядом с `config.toml`. Формат — `wheels.json` (список записей
+`{package, version, sha256, файл}`), тот же, что создаёт `sa-home-node plugins build` (см. [plugins](plugins.md)).
+
+### Раздатчик (`source = true`)
+
+- В состоянии ноды появляется ключ `plugins_dist` с каталогом: `{wheels: [{package, version, sha256}, …]}`;
+- Действие `get_plugin_wheel` принимает `{package, version}`, возвращает `{package, version, sha256, файл,
+  колесо}` (колесо — base64);
+- Без `source` действие скрыто (не объявляется в `describe`), вызов возвращает `unknown_action`.
+
+### Получатель (обычный узел)
+
+- Периодически опрашивает соседей через `get_state`, ищет ключ `plugins_dist`;
+- Для каждого колеса, которого ещё нет в `_installed`, запрашивает `get_plugin_wheel` у соседа;
+- Проверяет sha256: байты колеса сверяются с хэшем из ответа; при несовпадении колесо отклоняется;
+- Устанавливает через `pip install <путь>` (таймаут 300 с);
+- Повтор той же версии (`package==version` в `_installed`) пропускается.
+
+### Получатель в offline-режиме (`offline = true`)
+
+- Забирает все недостающие колёса от соседей в локальный каталог `wheels/`;
+- Если все забраны — один вызов `pip install --no-index --find-links=<wheels/> package1==ver1 package2==ver2`;
+- Если хотя бы одно колесо не удалось забрать — установка не начинается.
+
+### Состояние
+
+Ключ `plugin_wheels` в состоянии ноды: `{installed: [{package, version}, …]}` — список установленных через
+репликацию пакетов.
+
+### Регистрация
+
+`register_dist(node_service, cfg, replicator)` — регистрирует вклады состояния и действия. Вызывается в
+`run_node` после создания `WheelReplicator`; репликатор запускается вместе с остальными (`wheel_replicator.start()`),
+останавливается в шаге «репликация колёс» (`wheel_replicator.stop()`).

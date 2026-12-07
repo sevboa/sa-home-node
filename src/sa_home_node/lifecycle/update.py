@@ -51,6 +51,13 @@ def installed_version() -> str | None:
         return None
 
 
+def plugin_versions() -> list[dict[str, str]]:
+    return [
+        {"package": ep.dist.name, "version": ep.dist.version}
+        for ep in importlib.metadata.entry_points(group="sa_home_node.plugins")
+    ]
+
+
 def origin_repo_url() -> str | None:
     try:
         data = json.loads(importlib.metadata.distribution(PACKAGE_NAME).read_text("direct_url.json") or "")
@@ -152,6 +159,7 @@ class UpdateActions:
             "running": self._version,
             "installed": installed_version(),
             "latest": latest.lstrip("v"),
+            "plugins": plugin_versions(),
         }
 
     async def _update(self, args: dict[str, Any]) -> dict[str, Any]:
