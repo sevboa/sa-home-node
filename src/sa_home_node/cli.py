@@ -15,6 +15,7 @@ from sa_home_node.ctl.cli import build_parser as build_ctl_parser
 from sa_home_node.fixups.runner import fix_command
 from sa_home_node.host import current
 from sa_home_node.migrate import check, unit
+from sa_home_node.migrate_data import SnapshotError, collect_snapshot, verify_manifest
 from sa_home_node.node import run_node, run_service
 from sa_home_node.plugins import PluginError, available, load_plugins
 from sa_home_node.wizard.run import add_init_parser, run_init
@@ -53,6 +54,16 @@ def main(argv: list[str] | None = None) -> int:
     migrate_unit_parser.add_argument(
         "--write", action="store_true", help="записать юнит в ~/.config/systemd/user"
     )
+    migrate_snapshot_parser = migrate_subparsers.add_parser(
+        "snapshot", help="онлайн-копия данных ноды для переезда"
+    )
+    migrate_snapshot_parser.add_argument("--config", type=Path, required=True, help="путь к config.toml")
+    migrate_snapshot_parser.add_argument("--out", type=Path, required=True, help="каталог снапшота")
+    migrate_verify_parser = migrate_subparsers.add_parser(
+        "verify", help="сверка живых данных с манифестом снапшота"
+    )
+    migrate_verify_parser.add_argument("--manifest", type=Path, required=True, help="путь к manifest.json")
+    migrate_verify_parser.add_argument("--config", type=Path, required=True, help="путь к config.toml")
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -60,6 +71,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "migrate":
         if args.migrate_command == "unit":
             return run_migrate_unit(args)
+        if args.migrate_command == "snapshot":
+            return run_migrate_snapshot(args)
+        if args.migrate_command == "verify":
+            return run_migrate_verify(args)
         return run_migrate_check(args)
     if args.command == "plugins":
         names = sorted(available())
@@ -114,6 +129,20 @@ def run_migrate_unit(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_migrate_verify(args: argparse.Namespace) -> int:
+    try:
+        diffs = verify_manifest(args.manifest, args.config)
+    except SnapshotError as exc:
+        print(f"ошибка: {exc}", file=sys.stderr)
+        return 2
+    if not diffs:
+        print("расхождений нет")
+        return 0
+    for item in diffs:
+        print(item)
+    return 1
+
+
 def run_migrate_check(args: argparse.Namespace) -> int:
     path: Path = args.config
     if not path.is_file():
@@ -136,3 +165,21 @@ def run_migrate_check(args: argparse.Namespace) -> int:
     if report.add_to_node:
         print("Добавить в [node]: " + ", ".join(report.add_to_node))
     return 0 if report.clean else 1
+
+
+def run_migrate_snapshot(args: argparse.Namespace) -> int:
+    try:
+        manifest = collect_snapshot(args.config, args.out)
+    except SnapshotError as exc:
+        print(f"ошибка: {exc}", file=sys.stderr)
+        return 1
+    for name, entry in manifest["databases"].items():
+        rows = sum(entry["tables"].values())
+        print(
+            f"{name}: integrity_check={entry['integrity_check']}, "
+            f"таблиц {len(entry['tables'])}, строк {rows}, sha256 {entry['sha256'][:16]}…"
+        )
+    for item in manifest["excluded"]:
+        print(f"не скопировано: {item['path']} ({item['size']} байт)")
+    print(f"manifest: {args.out / 'manifest.json'}")
+    return 0
