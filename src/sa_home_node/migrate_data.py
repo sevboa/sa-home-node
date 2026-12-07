@@ -85,7 +85,7 @@ def _schema(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     ]
 
 
-def verify_manifest(manifest_path: Path, config_path: Path) -> list[str]:
+def verify_manifest(manifest_path: Path, config_path: Path, work_dir: Path | None = None) -> list[str]:
     manifest_path = Path(manifest_path)
     if not manifest_path.is_file():
         raise SnapshotError(f"Файл манифеста не найден: {manifest_path}")
@@ -96,7 +96,7 @@ def verify_manifest(manifest_path: Path, config_path: Path) -> list[str]:
     with config_path.open("rb") as f:
         raw = tomllib.load(f)
     node = raw["node"]
-    base = config_path.parent
+    base = work_dir if work_dir is not None else config_path.parent
     data_dir = _resolve(base, node.get("data_dir", "data"))
     if not data_dir.is_dir():
         raise SnapshotError(f"Каталог данных не найден: {data_dir}")
@@ -158,14 +158,14 @@ def verify_manifest(manifest_path: Path, config_path: Path) -> list[str]:
     return diffs
 
 
-def collect_snapshot(config_path: Path, out_dir: Path) -> dict:
+def collect_snapshot(config_path: Path, out_dir: Path, work_dir: Path | None = None) -> dict:
     config_path = Path(config_path)
     if not config_path.is_file():
         raise SnapshotError(f"Файл конфига не найден: {config_path}")
     with config_path.open("rb") as f:
         raw = tomllib.load(f)
     node = raw["node"]
-    base = config_path.parent
+    base = work_dir if work_dir is not None else config_path.parent
     data_dir = _resolve(base, node.get("data_dir", "data"))
     if not data_dir.is_dir():
         raise SnapshotError(f"Каталог данных не найден: {data_dir}")
@@ -182,7 +182,7 @@ def collect_snapshot(config_path: Path, out_dir: Path) -> dict:
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(json_file, target)
-    state_path = _resolve(base, node["state_path"])
+    state_path = _resolve(base, node.get("state_path", "./data/node-state.json"))
     if state_path.is_file():
         shutil.copyfile(state_path, out_dir / state_path.name)
     instances = data_dir / "instances"

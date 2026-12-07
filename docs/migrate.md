@@ -71,6 +71,11 @@
 каталог `away-media/` (как и `media/`) не копируется, а перечисляется в `excluded` с суммарным размером;
 конфиг копируется в снапшот как есть, секреты остаются только в копии `config.toml`.
 
+2026-12-07. Прототип считает относительные пути от рабочего каталога службы (`WorkingDirectory` юнита),
+а конфиг держит отдельно (`~/.config/sa-home-bot`). Поэтому у `collect_snapshot` и `verify_manifest` есть
+`work_dir` (в CLI `--work-dir`): от него считаются `data_dir` и `state_path`; по умолчанию — каталог конфига.
+Нет `[node].state_path` — берётся умолчание прототипа `./data/node-state.json`.
+
 ## Сверка снапшота (`sa_home_node.migrate_data`, 2026-12-03)
 
 `verify_manifest(manifest_path, config_path) -> list[str]` — сверяет живые данные ноды с

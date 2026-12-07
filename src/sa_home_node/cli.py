@@ -64,11 +64,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     migrate_snapshot_parser.add_argument("--config", type=Path, required=True, help="путь к config.toml")
     migrate_snapshot_parser.add_argument("--out", type=Path, required=True, help="каталог снапшота")
+    migrate_snapshot_parser.add_argument("--work-dir", type=Path, default=None, help="рабочий каталог ноды (по умолчанию — каталог конфига)")
     migrate_verify_parser = migrate_subparsers.add_parser(
         "verify", help="сверка живых данных с манифестом снапшота"
     )
     migrate_verify_parser.add_argument("--manifest", type=Path, required=True, help="путь к manifest.json")
     migrate_verify_parser.add_argument("--config", type=Path, required=True, help="путь к config.toml")
+    migrate_verify_parser.add_argument("--work-dir", type=Path, default=None, help="рабочий каталог ноды (по умолчанию — каталог конфига)")
     migrate_stand_parser = migrate_subparsers.add_parser("stand", help="развернуть снимок в каталог стенда")
     migrate_stand_parser.add_argument(
         "--config", type=Path, required=True, help="путь к config.toml снапшота"
@@ -146,7 +148,7 @@ def run_migrate_unit(args: argparse.Namespace) -> int:
 
 def run_migrate_verify(args: argparse.Namespace) -> int:
     try:
-        diffs = verify_manifest(args.manifest, args.config)
+        diffs = verify_manifest(args.manifest, args.config, work_dir=args.work_dir)
     except SnapshotError as exc:
         print(f"ошибка: {exc}", file=sys.stderr)
         return 2
@@ -184,7 +186,7 @@ def run_migrate_check(args: argparse.Namespace) -> int:
 
 def run_migrate_snapshot(args: argparse.Namespace) -> int:
     try:
-        manifest = collect_snapshot(args.config, args.out)
+        manifest = collect_snapshot(args.config, args.out, work_dir=args.work_dir)
     except SnapshotError as exc:
         print(f"ошибка: {exc}", file=sys.stderr)
         return 1
