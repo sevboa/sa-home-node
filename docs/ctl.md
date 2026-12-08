@@ -35,7 +35,7 @@
 | `poweroff` | — | Выключить машину ноды. |
 | `reboot` | — | Перезагрузить машину ноды. |
 | `suspend` | — | Усыпить машину ноды. |
-| `events` | — | Живой хвост событий ноды (Ctrl+C — выход). Печатает приветствие, потом строки `HH:MM:SS event key=val...`. |
+| `events [--type TYPE] [--session SESSION] [--level LEVEL]` | `--type` — фильтр по типу события; `--session` — фильтр по сессии; `--level` — фильтр по уровню (`low`/`high`) | Живой хвост событий ноды (Ctrl+C — выход). Печатает приветствие, потом строки `HH:MM:SS event key=val...`. Фильтры комбинируются (AND). `--level low` скрывает события с `level=low`, `--level high` показывает все. События без `level` проходят любой фильтр. |
 | `call SERVICE ACTION [KEY=VAL...] [--timeout SEC]` | `service` — имя службы; `action` — id действия (см. `describe`); `args` — `ключ=значение` (true/false/числа распознаются автоматически); `--timeout` — сек. ждать ответа | Вызвать любое умение любой службы роя. Результат — JSON. |
 | `describe SERVICE` | `service` — имя службы | Какие умения объявляет служба и с какими параметрами. Вывод: таблица `action title (params)`. |
 | `check_update` | — | Сверить работающую/установленную/доступную версии. |
@@ -72,6 +72,9 @@ sa-home-node ctl reboot
 
 # События
 sa-home-node ctl events
+sa-home-node ctl events --type service_start
+sa-home-node ctl events --session abc123
+sa-home-node ctl events --level high
 
 # Вызов действия
 sa-home-node ctl call monitor scan 'interval=30' 'targets=auto'
@@ -177,3 +180,11 @@ sa-home-node init --force
 совпавшей команды (`run()` в `sa_home_node.ctl.run`), остальные не трогаются. Повтор имени команды плагина
 или совпадение со встроенной командой — `PluginError` при загрузке плагинов; список встроенных имён —
 `builtin_names()` (`sa_home_node.ctl.cli`).
+
+### Фильтрация событий
+
+Команда `events` получила флаги `--type`, `--session` и `--level` для фильтрации событий. Функция
+`event_matches` (`sa_home_node.ctl.cli`) проверяет соответствие события фильтрам: все заданные фильтры
+комбинируются логически (AND). Фильтр `--level low` скрывает события с `level=low` в данных, `--level high`
+показывает все события. События без поля `level` проходят любой фильтр уровня. При выводе в трубу (не TTY)
+stdout переводится в построчную буферизацию для немедленного отображения событий.

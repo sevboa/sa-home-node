@@ -40,7 +40,10 @@ def _builtin_commands(parser: argparse.ArgumentParser) -> argparse._SubParsersAc
     sub.add_parser("poweroff", help="выключить машину ноды")
     sub.add_parser("reboot", help="перезагрузить машину ноды")
     sub.add_parser("suspend", help="усыпить машину ноды")
-    sub.add_parser("events", help="живой хвост событий ноды (Ctrl+C — выход)")
+    p = sub.add_parser("events", help="живой хвост событий ноды (Ctrl+C — выход)")
+    p.add_argument("--type", default=None, help="фильтр по типу события")
+    p.add_argument("--session", default=None, help="фильтр по сессии")
+    p.add_argument("--level", default=None, choices=["low", "high"], help="фильтр по уровню (low/high)")
 
     p = sub.add_parser("call", help="вызвать любое умение любой службы роя")
     p.add_argument("service", help="имя службы")
@@ -105,6 +108,21 @@ def build_parser(prog: str) -> argparse.ArgumentParser:
             pseudo = sub._choices_actions.pop()
             group._group_actions.append(pseudo)
     return parser
+
+
+def event_matches(
+    payload: dict,
+    *,
+    event_type: str | None = None,
+    session: str | None = None,
+    level: str | None = None,
+) -> bool:
+    if event_type is not None and payload.get("event") != event_type:
+        return False
+    data = payload.get("data") or {}
+    if session is not None and data.get("session") != session:
+        return False
+    return not (level == "low" and data.get("level") != "low")
 
 
 def resolve_target(args: argparse.Namespace) -> tuple[Endpoint, str]:
