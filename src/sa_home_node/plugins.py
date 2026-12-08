@@ -10,7 +10,6 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from sa_home_node.backup.spec import BackupSpec
-from sa_home_node.bot.spec import BotSpec
 from sa_home_node.config import NodeConfig
 from sa_home_node.content import ContentStore
 from sa_home_node.fixups.core import Fixup, FixupContext
@@ -117,7 +116,7 @@ class Plugin:
     task_kinds: tuple[TaskKind, ...] = ()
     scrape_jobs: tuple[ScrapeJobSpec, ...] | str = ()
     dashboards: tuple[DashboardSpec, ...] | str = ()
-    bot: BotSpec | str | None = None
+    bot: object | str | None = None
     ctl_commands: tuple[CtlCommand, ...] | str = ()
     content_templates: Mapping[str, frozenset[str]] = field(default_factory=dict)
     stand_secrets: tuple[str, ...] = ()
@@ -140,7 +139,6 @@ def available() -> dict[str, EntryPoint]:
 
 
 def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugin]:
-    from sa_home_node.bot.plugin import PLUGIN as BOT
     from sa_home_node.metrics.plugin import PLUGIN as METRICS
     from sa_home_node.monitor.plugin import PLUGIN as MONITOR
     from sa_home_node.tasks.plugin import PLUGIN as TASKS
@@ -149,7 +147,7 @@ def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugi
     from sa_home_node.ctl.cli import builtin_names
 
     builtins = builtin_names()
-    seen: set[str] = {MONITOR.name, TASKS.name, METRICS.name, BOT.name}
+    seen: set[str] = {MONITOR.name, TASKS.name, METRICS.name}
     for name in names:
         if name in seen:
             raise PluginError(f"Повтор имени плагина: {name}")
@@ -160,7 +158,7 @@ def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugi
     if unknown:
         installed = ", ".join(sorted(eps)) or "нет"
         raise PluginError(f"Плагины не установлены: {', '.join(unknown)}; установлены: {installed}")
-    result = [MONITOR, TASKS, METRICS, BOT]
+    result = [MONITOR, TASKS, METRICS]
     for name in names:
         ep = eps[name]
         plugin = ep.load()

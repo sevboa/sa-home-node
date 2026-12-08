@@ -8,7 +8,6 @@ import pytest
 from pydantic import BaseModel
 
 from sa_home_node import cli
-from sa_home_node.bot.plugin import PLUGIN as BOT
 from sa_home_node.config import load_config
 from sa_home_node.metrics.plugin import PLUGIN as METRICS
 from sa_home_node.migrate_data import collect_snapshot
@@ -70,7 +69,7 @@ class DemoConfig(BaseModel):
     key: str = ""
 
 
-CORE_PLUGINS = [MONITOR, TASKS, METRICS, BOT]
+CORE_PLUGINS = [MONITOR, TASKS, METRICS]
 
 
 def build_data_dir(root: Path) -> Path:
@@ -163,13 +162,6 @@ def test_stand_config_keeps_plugin_non_secret_fields(snapshot, workdir):
     assert demo["user"] == "demo-user"
 
 
-def test_stand_config_blanks_core_telegram_token(snapshot, workdir):
-    from sa_home_node.migrate_stand import stand_config
-
-    telegram = tomllib.loads(stand_config(snapshot, workdir, [BOT]))["telegram"]
-    assert telegram["token"] == ""
-
-
 @pytest.mark.parametrize("field", SERVICE_PORTS)
 def test_stand_config_service_port_differs_from_snapshot(field, snapshot, workdir):
     from sa_home_node.migrate_stand import stand_config
@@ -201,11 +193,11 @@ def test_deploy_writes_stand_config(tmp_path: Path, snapshot: Path, capsys):
     assert "testnode" in node["id"]
 
 
-def test_deploy_blanks_core_telegram_token(tmp_path: Path, snapshot: Path, capsys):
+def test_deploy_preserves_telegram_token(tmp_path: Path, snapshot: Path, capsys):
     workdir, _out, _err, code = deploy(tmp_path, snapshot, capsys)
     assert code == 0
     telegram = tomllib.loads((workdir / "config.toml").read_text())["telegram"]
-    assert telegram["token"] == ""
+    assert telegram["token"] == "SECRET-TOKEN"
 
 
 def test_deploy_output_has_no_secrets(tmp_path: Path, snapshot: Path, capsys):

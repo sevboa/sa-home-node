@@ -23,7 +23,6 @@ CORE_SECTIONS: dict[str, type[BaseModel]] = {
 UNIT_NAME = "sa-home-node.service"
 UNIT_DIR = Path(".config/systemd/user")
 PATH_ENV_TAIL = ":/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-EXEC_START_PRE = "/bin/sh -c 'until getent hosts api.telegram.org >/dev/null 2>&1; do sleep 3; done'"
 
 
 def _installed_working_dir(home: Path) -> str | None:
@@ -42,13 +41,12 @@ def unit(config_path: Path, write: bool, executable: str) -> str:
     working_dir = _installed_working_dir(home) or str(config_path.parent)
     lines = [
         "[Unit]",
-        "Description=sa-home-node (нода: супервизор monitor и telegram-bot)",
+        "Description=sa-home-node (нода: супервизор monitor)",
         "After=network.target",
         "",
         "[Service]",
         "Type=simple",
         f"WorkingDirectory={working_dir}",
-        f"ExecStartPre={EXEC_START_PRE}",
         f"ExecStart={executable} run --config {config_path}",
         "Restart=on-failure",
         "RestartSec=5",

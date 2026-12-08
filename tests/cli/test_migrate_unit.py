@@ -40,10 +40,9 @@ def config_path(tmp_path):
 
 
 PROTOTYPE_INVARIANT_LINES = (
-    "Description=sa-home-node (нода: супервизор monitor и telegram-bot)",
+    "Description=sa-home-node (нода: супервизор monitor)",
     "After=network.target",
     "Type=simple",
-    "ExecStartPre=/bin/sh -c 'until getent hosts api.telegram.org >/dev/null 2>&1; do sleep 3; done'",
     "Restart=on-failure",
     "RestartSec=5",
     "TimeoutStartSec=300",

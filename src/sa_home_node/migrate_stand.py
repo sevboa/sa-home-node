@@ -13,8 +13,6 @@ from sa_home_node.plugins import Plugin
 from sa_home_node.toml_emit import toml_tables
 
 LISTEN_LOCAL = "127.0.0.1"
-TELEGRAM_SECTION = "telegram"
-TOKEN_KEY = "token"
 SWARM_DROP = ("join", "discovery", "nodes")
 PORT_SUFFIX = "_port"
 URL_SUFFIX = "_public_url"
@@ -58,12 +56,6 @@ def _blank_secrets(raw: dict, plugins: Sequence[Plugin]) -> None:
                         section[field] = ""
 
 
-def _blank_telegram(raw: dict) -> None:
-    section = raw.get(TELEGRAM_SECTION)
-    if isinstance(section, dict) and TOKEN_KEY in section:
-        section[TOKEN_KEY] = ""
-
-
 def _local_ports(raw: dict, models: dict[str, type[BaseModel]]) -> None:
     for name, section in raw.items():
         model = models.get(name)
@@ -103,7 +95,6 @@ def stand_config(snapshot: Path, workdir: Path, plugins: Sequence[Plugin] = ()) 
         swarm["token"] = secrets.token_urlsafe(32)
         for key in SWARM_DROP:
             swarm.pop(key, None)
-    _blank_telegram(raw)
     _blank_secrets(raw, plugins)
     _local_ports(raw, _section_models(plugins))
     return "\n".join(toml_tables(name, values) for name, values in raw.items())

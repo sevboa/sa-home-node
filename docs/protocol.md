@@ -215,6 +215,10 @@
   в цикле чтения не мог дождаться ответа на собственный запрос по той же связи;
   порядок важен для пар «открыть/закрыть статус». Обрыв соединения роняет
   ожидающие запросы `ConnectionError`.
+- `ServiceLink(endpoint, token=, display_name=, on_event=, on_connected=, reconnect_delay=)`
+  (`proto/servicelink.py`) — устойчивый клиент службы поверх `ProtoClient`: сам
+  переподключается, отдаёт `get_state`/`command`/`describe`/`actions`; недоступность —
+  `ServiceUnavailableError`, таймаут команды — `ServiceTimeoutError`.
 
 ## Почему так
 
