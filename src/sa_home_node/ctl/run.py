@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from sa_home_node.config import load_config
 from sa_home_node.ctl.calls import parse_call_args, render_describe
-from sa_home_node.ctl.cli import plugin_commands, resolve_target
+from sa_home_node.ctl.cli import event_matches, plugin_commands, resolve_target
 from sa_home_node.ctl.render import (
     render_check_update,
     render_event,
@@ -63,7 +63,17 @@ async def run(args: argparse.Namespace) -> int:
 
     events_mode = args.command == "events"
 
+    if events_mode and not sys.stdout.isatty():
+        sys.stdout.reconfigure(line_buffering=True)
+
+    event_type = getattr(args, "type", None)
+    event_session = getattr(args, "session", None)
+    event_level = getattr(args, "level", None)
+
     async def on_event(env: Envelope) -> None:
+        payload = {"event": env.event, "data": env.data}
+        if not event_matches(payload, event_type=event_type, session=event_session, level=event_level):
+            return
         print(render_event(env, datetime.now()), flush=True)
 
     client = ProtoClient(endpoint, token=token, on_event=on_event if events_mode else None)
