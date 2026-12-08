@@ -123,7 +123,11 @@ def parse_mount_points(text: str) -> list[str]:
 
 
 def _metric_iface(name: str) -> bool:
-    return metric_iface(name, os.path.exists(f"/sys/class/net/{name}/device"), netif.is_tun(name))
+    try:
+        has_device = os.path.exists(f"/sys/class/net/{name}/device")
+    except OSError:
+        has_device = False
+    return metric_iface(name, has_device, netif.is_tun(name))
 
 
 def _count_processes() -> int:
