@@ -326,3 +326,17 @@ async def test_run_service_runs_external_service(tmp_path, monkeypatch, sock_dir
     cfg = patch_service(monkeypatch, tmp_path, sock_dir, svc, external=True, assignable=False)
     assert await node.run_service("hello", config_path=cfg, stop=asyncio.Event()) == 0
     assert len(started) == 1
+
+
+async def test_run_service_for_one_plugin_still_sees_every_plugin(tmp_path, monkeypatch, sock_dir):
+    seen = []
+
+    async def svc(ctx: ServiceContext) -> None:
+        seen.append([plugin.name for plugin in ctx.plugins])
+
+    cfg = patch_service(monkeypatch, tmp_path, sock_dir, svc)
+    own = make_plugin("p1", _noop_svc)
+    other = make_plugin("p2", _noop_svc)
+    monkeypatch.setattr(node, "load_plugins", lambda names, only=None: [own] if only else [own, other])
+    assert await node.run_service("hello", config_path=cfg, stop=asyncio.Event(), plugin="p1") == 0
+    assert seen == [["p1", "p2"]]
