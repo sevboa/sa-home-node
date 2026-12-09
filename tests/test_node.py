@@ -275,12 +275,12 @@ async def test_run_service_unknown(tmp_path, monkeypatch, sock_dir):
         await node.run_service("hello", config_path=cfg, stop=asyncio.Event())
 
 
-def patch_service(monkeypatch, tmp_path, sock_dir, run):
+def patch_service(monkeypatch, tmp_path, sock_dir, run, **flags):
     monkeypatch.chdir(tmp_path)
     plugin = make_plugin("p1", _noop_svc)
     monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     monkeypatch.setattr(
-        node.ServiceTable, "spec", lambda self, name: ServiceSpec(name="hello", run=run, process=True)
+        node.ServiceTable, "spec", lambda self, name: ServiceSpec(name="hello", run=run, **(flags or {"process": True}))
     )
     monkeypatch.setattr(node.ServiceTable, "plugin_of", lambda self, name: plugin)
     return write_config(tmp_path, sock_dir, ["p1"])
@@ -315,3 +315,14 @@ async def test_run_service_returns_zero_on_return_and_on_stop(tmp_path, monkeypa
     await wait_for(lambda: bool(started), timeout=5)
     stop.set()
     assert await asyncio.wait_for(task, timeout=10) == 0
+
+
+async def test_run_service_runs_external_service(tmp_path, monkeypatch, sock_dir):
+    started = []
+
+    async def svc(ctx: ServiceContext) -> None:
+        started.append(ctx)
+
+    cfg = patch_service(monkeypatch, tmp_path, sock_dir, svc, external=True, assignable=False)
+    assert await node.run_service("hello", config_path=cfg, stop=asyncio.Event()) == 0
+    assert len(started) == 1

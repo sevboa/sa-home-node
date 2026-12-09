@@ -276,7 +276,7 @@ async def run_service(
     content = ContentStore(cfg.content_dir)
     table = ServiceTable(plugins)
     spec = table.spec(name)
-    if spec is None or not spec.process:
+    if spec is None or not (spec.process or spec.external):
         raise PluginError(f"нет процессной службы: {name}")
     ctx = with_instance(
         make_context(table.plugin_of(name), cfg, content, plugins=plugins),
