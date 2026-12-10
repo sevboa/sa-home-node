@@ -107,7 +107,7 @@ class Plugin:
     services: tuple[ServiceSpec, ...] = ()
     content_keys: tuple[str, ...] = ()
     node_actions: tuple[NodeAction, ...] = ()
-    power_blockers: tuple[Callable[[], Awaitable[list[str]]], ...] = ()
+    power_blockers: tuple[Callable[[ServiceContext], Awaitable[list[str]]], ...] = ()
     replication_hooks: ReplicationHooks | None = None
     fixups: Callable[[FixupContext], Sequence[Fixup]] | str | None = None
     sections: tuple[tuple[str, type[BaseModel]], ...] = ()

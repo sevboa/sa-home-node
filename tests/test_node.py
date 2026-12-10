@@ -340,3 +340,22 @@ async def test_run_service_for_one_plugin_still_sees_every_plugin(tmp_path, monk
     monkeypatch.setattr(node, "load_plugins", lambda names, only=None: [own] if only else [own, other])
     assert await node.run_service("hello", config_path=cfg, stop=asyncio.Event(), plugin="p1") == 0
     assert seen == [["p1", "p2"]]
+
+
+async def test_power_blockers_get_context_of_their_plugin(tmp_path, monkeypatch, sock_dir):
+    async def blocker(ctx: ServiceContext) -> list[str]:
+        return [ctx.data_dir.name]
+
+    registered = []
+
+    def remember(node_service, *, blockers, **options) -> None:
+        registered.extend(blockers)
+        raise PluginError("дальше запускать незачем")
+
+    monkeypatch.setattr(node, "register_power", remember)
+    plugins = [Plugin(name=name, power_blockers=(blocker,)) for name in ("p1", "p2")]
+    monkeypatch.setattr(node, "load_plugins", lambda names: plugins)
+    cfg = write_config(tmp_path, sock_dir, ["p1", "p2"])
+    with pytest.raises(PluginError):
+        await node.run_node(cfg, stop=asyncio.Event())
+    assert [await provider() for provider in registered] == [["p1"], ["p2"]]

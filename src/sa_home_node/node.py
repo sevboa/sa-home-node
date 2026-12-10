@@ -3,6 +3,7 @@ import contextlib
 import dataclasses
 import logging
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from sa_home_node.backup.hooks import backup_hooks
@@ -211,7 +212,7 @@ async def run_node(
         power_controllable=cfg.node.power_controllable,
         request_restart=request_restart,
         router=router,
-        blockers=[b for p in plugins for b in p.power_blockers],
+        blockers=[partial(b, contexts[p.name]) for p in plugins for b in p.power_blockers],
         emit=swarm.emit,
         idle_poweroff=cfg.node.idle_poweroff,
     )
