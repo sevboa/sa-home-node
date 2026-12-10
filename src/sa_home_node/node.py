@@ -212,6 +212,8 @@ async def run_node(
         request_restart=request_restart,
         router=router,
         blockers=[b for p in plugins for b in p.power_blockers],
+        emit=swarm.emit,
+        idle_poweroff=cfg.node.idle_poweroff,
     )
     register_wake(node_service)
     register_update(node_service, repo=origin_repo_url(), emit=swarm.emit)
@@ -224,6 +226,7 @@ async def run_node(
 
     try:
         await swarm.start()
+        node_service.start_drain_watch()
         for assignment in parse_valid(assignments):
             spec = table.spec(assignment.service)
             if spec is None or spec.name in router.local_services:
@@ -259,6 +262,7 @@ async def run_node(
         )
         for name, link in list(router.local_services.items()):
             await budget.step(f"линк {name}", link.stop())
+        await budget.step("слежение за освобождением", node_service.stop_drain_watch())
         await budget.step("рой", swarm.stop())
         if budget.overdue:
             log.error("Нода остановлена с оговорками: не уложились [%s]", ", ".join(budget.overdue))

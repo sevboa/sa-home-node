@@ -87,7 +87,7 @@ def test_section_error(tmp_path: Path) -> None:
 def test_extra_keys(tmp_path: Path) -> None:
     p = write(
         tmp_path,
-        '[node]\nid = "n"\nunknown_key = ["svc"]\npower_rule = "x"\nidle_poweroff = true\n'
+        '[node]\nid = "n"\nunknown_key = ["svc"]\npower_rule = "x"\nstale_flag = true\n'
         "\n[monitor]\nport = 1\n",
     )
     cfg = load_config(p)
@@ -168,6 +168,7 @@ def test_supervisor_keys_read(tmp_path: Path) -> None:
     assert cfg.node.restart_delay_s == 3.0
     assert cfg.node.stop_timeout_s == 30.0
     assert cfg.node.power_controllable is False
+    assert cfg.node.idle_poweroff is True
     s = swarm_section(cfg)
     assert s.failover_grace_s == 60.0
     assert s.superior_ready_timeout_s == 25.0

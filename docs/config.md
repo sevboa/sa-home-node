@@ -139,6 +139,8 @@ warmup_timeout_s = 360.0
   зависит общий бюджет останова ноды: `stop_timeout_s + 20` с ([lifecycle](lifecycle.md)).
 - `power_controllable` — объявлять ли действия `poweroff`, `reboot`, `suspend`. Не задано: решает тип ноды
   (у постоянно включённых типов питание не объявляется).
+- `idle_poweroff` (по умолчанию `false`) — выключать машину самой, когда службы закончили работу и никто не
+  мешает ([lifecycle](lifecycle.md)).
 
 ## Поля `[swarm]` для служб
 

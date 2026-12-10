@@ -29,6 +29,7 @@ class NodeSection(BaseModel):
     restart_delay_s: float = Field(default=5.0, gt=0)
     stop_timeout_s: float = Field(default=90.0, gt=0)
     power_controllable: bool | None = None
+    idle_poweroff: bool = False
 
     @field_validator("listen", mode="before")
     @classmethod

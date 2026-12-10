@@ -64,7 +64,7 @@ LOSSY = """
 id = "testnode"
 plugins = ["demo"]
 content_dir = "content"
-idle_poweroff = 30
+stale_flag = 30
 power_rule = "always_on"
 assignments = ["demo", "ghost"]
 
@@ -87,7 +87,7 @@ def test_check_losses_are_all_named():
     assert ("demo", "demo") in report.assignments
     assert ("leftover", None) in report.sections
     assert ("demo", "demo") in report.sections
-    assert "node.idle_poweroff" in report.unknown_keys
+    assert "node.stale_flag" in report.unknown_keys
     assert "node.power_rule" in report.unknown_keys
     assert "swarm.mystery_key" in report.unknown_keys
     assert "demo.password" in report.unknown_keys
@@ -133,7 +133,7 @@ CLI_LOSSY = """
 id = "testnode"
 plugins = ["demo"]
 content_dir = "content"
-idle_poweroff = 30
+stale_flag = 30
 assignments = ["ghost"]
 
 [leftover]
@@ -148,7 +148,7 @@ def test_cli_migrate_check_exit_one_and_names_losses(tmp_path, monkeypatch, caps
     out = capsys.readouterr().out
     assert "ghost" in out
     assert "leftover" in out
-    assert "node.idle_poweroff" in out
+    assert "node.stale_flag" in out
 
 
 CLI_SECRET = """

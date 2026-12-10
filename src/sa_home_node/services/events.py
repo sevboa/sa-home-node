@@ -17,6 +17,7 @@ EVENT_SINGLETON_ACTIVATED = "singleton_activated"
 EVENT_SINGLETON_YIELDED = "singleton_yielded"
 EVENT_INSTANCE_CONFIG_CHANGED = "instance_config_changed"
 EVENT_UPDATE_FINISHED = "update_finished"
+EVENT_IDLE_POWER_BLOCKED = "idle_power_blocked"
 
 FENCED_EXIT_CODE = 11
 

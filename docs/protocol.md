@@ -191,6 +191,7 @@
 | `singleton_yielded` | `{slot, node}` |
 | `instance_config_changed` | `meta` пакета, без содержимого |
 | `update_finished` | `{ok, version, error}` |
+| `idle_power_blocked` | `{node, sessions}` — выключению по простою мешают SSH- или tmux-сессии |
 
 ### Коды выхода
 
