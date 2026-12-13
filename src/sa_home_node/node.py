@@ -14,7 +14,14 @@ from sa_home_node.lifecycle.dist import WheelReplicator, register_dist
 from sa_home_node.lifecycle.power import register_power
 from sa_home_node.lifecycle.shutdown import STEP_TIMEOUT_S, ShutdownBudget, arm_hard_exit
 from sa_home_node.lifecycle.update import origin_repo_url, register_update
-from sa_home_node.plugins import PluginError, ServiceContext, ServiceFenced, load_plugins, make_context
+from sa_home_node.plugins import (
+    PluginError,
+    ServiceContext,
+    ServiceFenced,
+    load_plugins,
+    make_context,
+    plugins_visible_to,
+)
 from sa_home_node.proto.describe import ActionParam, ActionSpec
 from sa_home_node.proto.server import ProtoServer
 from sa_home_node.services.actions import local_target, register_supervisor
@@ -272,7 +279,7 @@ async def run_service(
     plugin: str | None = None,
 ) -> int:
     cfg = load_config(config_path)
-    plugins = load_plugins(cfg.node.plugins, only=plugin)
+    plugins = load_plugins(cfg.node.plugins, only=plugins_visible_to(plugin))
     content = ContentStore(cfg.content_dir)
     table = ServiceTable(plugins)
     spec = table.spec(name)

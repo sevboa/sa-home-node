@@ -138,6 +138,13 @@ def available() -> dict[str, EntryPoint]:
     return {ep.name: ep for ep in entry_points(group=ENTRY_POINT_GROUP)}
 
 
+PLUGINS_SEEING_ALL_PLUGINS = frozenset({"bot"})
+
+
+def plugins_visible_to(owner: str | None) -> str | None:
+    return None if owner in PLUGINS_SEEING_ALL_PLUGINS else owner
+
+
 def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugin]:
     from sa_home_node.metrics.plugin import PLUGIN as METRICS
     from sa_home_node.monitor.plugin import PLUGIN as MONITOR
