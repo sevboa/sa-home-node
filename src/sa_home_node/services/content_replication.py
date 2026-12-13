@@ -123,7 +123,7 @@ class ContentReplicator(Periodic):
                 entries.append({"key": key, "path": path, "hash": content[path]})
         return entries
 
-    def get_content_file(self, args: dict[str, Any]) -> dict[str, Any]:
+    async def get_content_file(self, args: dict[str, Any]) -> dict[str, Any]:
         rel = str(args.get("path", ""))
         full = (self._root / rel).resolve()
         if not full.is_relative_to(self._root.resolve()):
