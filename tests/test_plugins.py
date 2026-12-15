@@ -15,6 +15,7 @@ from sa_home_node.plugins import (
     PluginError,
     ServiceContext,
     ServiceSpec,
+    bind_power_blockers,
     load_plugins,
     make_context,
 )
@@ -220,3 +221,24 @@ def test_context_sees_sections_of_all_plugins(tmp_path: Path) -> None:
     ctx = make_context(host, config, write_content(tmp_path, ""), plugins=(host, other))
     assert ctx.sections == {}
     assert ctx.plugin_sections["report"].hour == 21
+
+
+async def test_power_blockers_receive_context_of_their_plugin() -> None:
+    async def busy_with(ctx: object) -> list[str]:
+        return [f"занят: {ctx}"]
+
+    async def holds_disk(ctx: object) -> list[str]:
+        return [f"диск: {ctx}"]
+
+    first = Plugin(name="first", power_blockers=(busy_with, holds_disk))
+    second = Plugin(name="second", power_blockers=(busy_with,))
+    quiet = Plugin(name="quiet")
+    contexts = {"first": "контекст first", "second": "контекст second", "quiet": "контекст quiet"}
+
+    blockers = bind_power_blockers([first, second, quiet], contexts)
+
+    assert [await blocker() for blocker in blockers] == [
+        ["занят: контекст first"],
+        ["диск: контекст first"],
+        ["занят: контекст second"],
+    ]

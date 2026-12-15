@@ -18,6 +18,7 @@ from sa_home_node.plugins import (
     PluginError,
     ServiceContext,
     ServiceFenced,
+    bind_power_blockers,
     load_plugins,
     make_context,
     plugins_visible_to,
@@ -218,7 +219,7 @@ async def run_node(
         power_controllable=cfg.node.power_controllable,
         request_restart=request_restart,
         router=router,
-        blockers=[b for p in plugins for b in p.power_blockers],
+        blockers=bind_power_blockers(plugins, contexts),
     )
     register_wake(node_service)
     register_update(node_service, repo=origin_repo_url(), emit=swarm.emit)

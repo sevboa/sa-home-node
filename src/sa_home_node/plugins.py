@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -107,7 +108,7 @@ class Plugin:
     services: tuple[ServiceSpec, ...] = ()
     content_keys: tuple[str, ...] = ()
     node_actions: tuple[NodeAction, ...] = ()
-    power_blockers: tuple[Callable[[], Awaitable[list[str]]], ...] = ()
+    power_blockers: tuple[Callable[[ServiceContext], Awaitable[list[str]]], ...] = ()
     replication_hooks: ReplicationHooks | None = None
     fixups: Callable[[FixupContext], Sequence[Fixup]] | str | None = None
     sections: tuple[tuple[str, type[BaseModel]], ...] = ()
@@ -190,6 +191,16 @@ def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugi
     if only is not None:
         return [plugin for plugin in result if plugin.name == only]
     return result
+
+
+def bind_power_blockers(
+    plugins: Sequence[Plugin], contexts: Mapping[str, ServiceContext]
+) -> list[Callable[[], Awaitable[list[str]]]]:
+    return [
+        functools.partial(blocker, contexts[plugin.name])
+        for plugin in plugins
+        for blocker in plugin.power_blockers
+    ]
 
 
 def make_context(
