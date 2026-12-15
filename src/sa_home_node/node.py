@@ -3,7 +3,6 @@ import contextlib
 import dataclasses
 import logging
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 
 from sa_home_node.backup.hooks import backup_hooks
@@ -15,7 +14,15 @@ from sa_home_node.lifecycle.dist import WheelReplicator, register_dist
 from sa_home_node.lifecycle.power import register_power
 from sa_home_node.lifecycle.shutdown import STEP_TIMEOUT_S, ShutdownBudget, arm_hard_exit
 from sa_home_node.lifecycle.update import origin_repo_url, register_update
-from sa_home_node.plugins import PluginError, ServiceContext, ServiceFenced, load_plugins, make_context
+from sa_home_node.plugins import (
+    PluginError,
+    ServiceContext,
+    ServiceFenced,
+    bind_power_blockers,
+    load_plugins,
+    make_context,
+    plugins_visible_to,
+)
 from sa_home_node.proto.describe import ActionParam, ActionSpec
 from sa_home_node.proto.server import ProtoServer
 from sa_home_node.services.actions import local_target, register_supervisor
@@ -212,7 +219,7 @@ async def run_node(
         power_controllable=cfg.node.power_controllable,
         request_restart=request_restart,
         router=router,
-        blockers=[partial(b, contexts[p.name]) for p in plugins for b in p.power_blockers],
+        blockers=bind_power_blockers(plugins, contexts),
         emit=swarm.emit,
         idle_poweroff=cfg.node.idle_poweroff,
     )
@@ -277,15 +284,14 @@ async def run_service(
     plugin: str | None = None,
 ) -> int:
     cfg = load_config(config_path)
-    plugins = load_plugins(cfg.node.plugins, only=plugin)
-    every_plugin = load_plugins(cfg.node.plugins) if plugin is not None else plugins
+    plugins = load_plugins(cfg.node.plugins, only=plugins_visible_to(plugin))
     content = ContentStore(cfg.content_dir)
     table = ServiceTable(plugins)
     spec = table.spec(name)
     if spec is None or not (spec.process or spec.external):
         raise PluginError(f"нет процессной службы: {name}")
     ctx = with_instance(
-        make_context(table.plugin_of(name), cfg, content, plugins=every_plugin),
+        make_context(table.plugin_of(name), cfg, content, plugins=plugins),
         instance_store(cfg),
         name,
         instance,

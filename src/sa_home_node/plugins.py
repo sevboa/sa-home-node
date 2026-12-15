@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -138,6 +139,13 @@ def available() -> dict[str, EntryPoint]:
     return {ep.name: ep for ep in entry_points(group=ENTRY_POINT_GROUP)}
 
 
+PLUGINS_SEEING_ALL_PLUGINS = frozenset({"bot"})
+
+
+def plugins_visible_to(owner: str | None) -> str | None:
+    return None if owner in PLUGINS_SEEING_ALL_PLUGINS else owner
+
+
 def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugin]:
     from sa_home_node.metrics.plugin import PLUGIN as METRICS
     from sa_home_node.monitor.plugin import PLUGIN as MONITOR
@@ -183,6 +191,16 @@ def load_plugins(names: Iterable[str], *, only: str | None = None) -> list[Plugi
     if only is not None:
         return [plugin for plugin in result if plugin.name == only]
     return result
+
+
+def bind_power_blockers(
+    plugins: Sequence[Plugin], contexts: Mapping[str, ServiceContext]
+) -> list[Callable[[], Awaitable[list[str]]]]:
+    return [
+        functools.partial(blocker, contexts[plugin.name])
+        for plugin in plugins
+        for blocker in plugin.power_blockers
+    ]
 
 
 def make_context(

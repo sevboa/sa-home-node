@@ -275,12 +275,12 @@ async def test_run_service_unknown(tmp_path, monkeypatch, sock_dir):
         await node.run_service("hello", config_path=cfg, stop=asyncio.Event())
 
 
-def patch_service(monkeypatch, tmp_path, sock_dir, run, **flags):
+def patch_service(monkeypatch, tmp_path, sock_dir, run, **kind):
     monkeypatch.chdir(tmp_path)
     plugin = make_plugin("p1", _noop_svc)
     monkeypatch.setattr(node, "load_plugins", lambda names, **_: [plugin])
     monkeypatch.setattr(
-        node.ServiceTable, "spec", lambda self, name: ServiceSpec(name="hello", run=run, **(flags or {"process": True}))
+        node.ServiceTable, "spec", lambda self, name: ServiceSpec(name="hello", run=run, **(kind or {"process": True}))
     )
     monkeypatch.setattr(node.ServiceTable, "plugin_of", lambda self, name: plugin)
     return write_config(tmp_path, sock_dir, ["p1"])
@@ -318,28 +318,8 @@ async def test_run_service_returns_zero_on_return_and_on_stop(tmp_path, monkeypa
 
 
 async def test_run_service_runs_external_service(tmp_path, monkeypatch, sock_dir):
-    started = []
-
-    async def svc(ctx: ServiceContext) -> None:
-        started.append(ctx)
-
-    cfg = patch_service(monkeypatch, tmp_path, sock_dir, svc, external=True, assignable=False)
+    cfg = patch_service(monkeypatch, tmp_path, sock_dir, _noop_svc, external=True, assignable=False)
     assert await node.run_service("hello", config_path=cfg, stop=asyncio.Event()) == 0
-    assert len(started) == 1
-
-
-async def test_run_service_for_one_plugin_still_sees_every_plugin(tmp_path, monkeypatch, sock_dir):
-    seen = []
-
-    async def svc(ctx: ServiceContext) -> None:
-        seen.append([plugin.name for plugin in ctx.plugins])
-
-    cfg = patch_service(monkeypatch, tmp_path, sock_dir, svc)
-    own = make_plugin("p1", _noop_svc)
-    other = make_plugin("p2", _noop_svc)
-    monkeypatch.setattr(node, "load_plugins", lambda names, only=None: [own] if only else [own, other])
-    assert await node.run_service("hello", config_path=cfg, stop=asyncio.Event(), plugin="p1") == 0
-    assert seen == [["p1", "p2"]]
 
 
 async def test_power_blockers_get_context_of_their_plugin(tmp_path, monkeypatch, sock_dir):

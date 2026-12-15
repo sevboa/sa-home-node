@@ -34,6 +34,14 @@ def test_only_keeps_owner_from_entry_points(tmp_path, monkeypatch):
     """) == "['example']"
 
 
+def test_bot_process_loads_every_node_plugin(tmp_path, monkeypatch):
+    install_example_entry_point(tmp_path, monkeypatch)
+    assert run_isolated("""
+        from sa_home_node.plugins import load_plugins, plugins_visible_to
+        print([p.name for p in load_plugins(["example"], only=plugins_visible_to("bot"))])
+    """) == "['monitor', 'tasks', 'metrics', 'example']"
+
+
 def test_process_argv_names_owner_plugin():
     assert process_argv("vpn", "", "config.toml", plugin="vpn")[-1] == "--plugin=vpn"
 

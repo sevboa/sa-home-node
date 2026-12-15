@@ -7,6 +7,7 @@ import pytest
 from support import Clock, Collector, FakeSlot, slot_factory, spec, table
 
 from sa_home_node.content import ContentStore
+from sa_home_node.proto.actions import ActionTable
 from sa_home_node.proto.wire import MSG_GET_STATE, Envelope, ProtoError, make_response
 from sa_home_node.services.supervisor import Supervisor
 
@@ -76,29 +77,29 @@ def test_content_entries_returns_toml_and_nested(tmp_path: Path) -> None:
         )
 
 
-def test_get_content_file_serves_by_offset_length(tmp_path: Path) -> None:
+async def test_get_content_file_serves_by_offset_length(tmp_path: Path) -> None:
     rep, _, _, _, root = build(tmp_path)
     write(root, "chunk.bin", BIN_DATA)
-    result = rep.get_content_file({"path": "chunk.bin", "offset": 2, "length": 3})
+    result = await rep.get_content_file({"path": "chunk.bin", "offset": 2, "length": 3})
     assert base64.b64decode(result["data_b64"]) == b"CDE"
     assert result["eof"] is False
-    result2 = rep.get_content_file({"path": "chunk.bin", "offset": 6, "length": 10})
+    result2 = await rep.get_content_file({"path": "chunk.bin", "offset": 6, "length": 10})
     assert base64.b64decode(result2["data_b64"]) == b"GH"
     assert result2["eof"] is True
 
 
-def test_get_content_file_rejects_dotdot(tmp_path: Path) -> None:
+async def test_get_content_file_rejects_dotdot(tmp_path: Path) -> None:
     rep, _, _, _, root = build(tmp_path)
     write(root, "safe.toml", TOML_A)
     with pytest.raises(ProtoError):
-        rep.get_content_file({"path": "../secret.toml", "offset": 0, "length": 100})
+        await rep.get_content_file({"path": "../secret.toml", "offset": 0, "length": 100})
 
 
-def test_get_content_file_rejects_absolute(tmp_path: Path) -> None:
+async def test_get_content_file_rejects_absolute(tmp_path: Path) -> None:
     rep, _, _, _, root = build(tmp_path)
     write(root, "safe.toml", TOML_A)
     with pytest.raises(ProtoError):
-        rep.get_content_file({"path": "/etc/passwd", "offset": 0, "length": 100})
+        await rep.get_content_file({"path": "/etc/passwd", "offset": 0, "length": 100})
 
 
 class FakePeerLink:
@@ -151,3 +152,12 @@ async def test_pull_file_rejects_absolute_path(tmp_path: Path) -> None:
     rep._router = router
     with pytest.raises((ProtoError, ValueError)):
         await rep._pull_file("node-b", peer_link, "/etc/shadow", "fakehash")
+
+
+async def test_get_content_file_runs_through_action_table(tmp_path: Path) -> None:
+    rep, _, _, _, root = build(tmp_path)
+    write(root, "chunk.bin", BIN_DATA)
+    table = ActionTable()
+    table.add_hidden("get_content_file", rep.get_content_file)
+    result = await table.run("get_content_file", {"path": "chunk.bin", "offset": 0, "length": 2})
+    assert base64.b64decode(result["data_b64"]) == b"AB"
