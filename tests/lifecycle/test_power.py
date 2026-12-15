@@ -28,7 +28,7 @@ SESSION_PROPS = {
     "1": "Remote=yes\nName=user\nTTY=pts/0\nTimestamp=10:00\n",
     "2": "Remote=no\nName=user\nTTY=\nTimestamp=09:00\n",
 }
-ALL_POWER = ["trigger_peers", "restart_node", "poweroff", "reboot", "suspend"]
+ALL_POWER = ["trigger_peers", "restart_node", "poweroff", "reboot", "suspend", "power_blockers"]
 
 
 class FakeHost:
@@ -48,6 +48,8 @@ class FakeCommands:
         self.calls.append(argv)
         if argv[0] in self.missing:
             raise FileNotFoundError(argv[0])
+        if argv[0] == "sh":
+            return 0, "", ""
         if argv[0] == "fake-power":
             return self.power_code, "", "denied"
         if argv[:2] == ["loginctl", "list-sessions"]:
@@ -63,7 +65,9 @@ class FakeCommands:
 
 
 class World:
-    def __init__(self, kind: str, controllable: bool | None, blockers: tuple = ()) -> None:
+    def __init__(
+        self, kind: str, controllable: bool | None, blockers: tuple = (), before_power: tuple = ()
+    ) -> None:
         self.clock = Clock()
         self.hold = asyncio.Event()
         self.hold.set()
@@ -74,7 +78,7 @@ class World:
         self.node_service = NodeService("node-a", kind=kind, router=self.router)
         register_power(
             self.node_service, kind=kind, power_controllable=controllable, request_restart=self.restart,
-            router=self.router, blockers=blockers, run=self.commands, sleep=self.sleep,
+            router=self.router, blockers=blockers, before_power=before_power, run=self.commands, sleep=self.sleep,
         )
 
     async def sleep(self, delay: float) -> None:
@@ -153,6 +157,28 @@ async def test_plugin_blockers_come_last() -> None:
     world.commands.sessions, world.commands.tmux = True, "main\n"
     reply = await world.run("poweroff", {"if_idle": True})
     assert reply["blockers"] == ["службы: svc", "user, pts/0, с 10:00", "tmux: main", "плагин: a"]
+
+
+async def test_power_blockers_reports_without_powering_off() -> None:
+    async def plugin() -> list[str]:
+        return ["плагин: a"]
+
+    world = World("workstation", None, (plugin,))
+    world.commands.tmux = "main\n"
+    assert await world.run("power_blockers") == {"blockers": ["службы: svc", "tmux: main", "плагин: a"]}
+    await asyncio.sleep(0)
+    assert world.commands.power_calls() == [] and world.clock.sleeps == []
+
+
+async def test_before_power_hooks_run_with_action_before_power_command() -> None:
+    world = World("workstation", None, before_power=("notify-door", "sync"))
+    await world.run("reboot")
+    await wait_for(lambda: len(world.commands.power_calls()) == 1)
+    assert world.commands.calls == [
+        ["sh", "-c", "notify-door", "sh", "reboot"],
+        ["sh", "-c", "sync", "sh", "reboot"],
+        ["fake-power", "reboot"],
+    ]
 
 
 async def test_missing_session_tools_are_no_blockers(world: World) -> None:

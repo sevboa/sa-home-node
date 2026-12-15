@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from sa_home_node import host
+from sa_home_node.lifecycle.hooks import run_hooks
 from sa_home_node.proto.describe import ActionSpec, ServiceDescription
 from sa_home_node.proto.wire import (
     ERR_UNAVAILABLE,
@@ -15,7 +16,6 @@ from sa_home_node.proto.wire import (
     ProtoError,
     make_request,
 )
-from sa_home_node.services.events import EVENT_IDLE_POWER_BLOCKED, EventEmitter, emit_quietly
 from sa_home_node.swarm.kind import traits_for
 from sa_home_node.swarm.router import NodeRouter
 from sa_home_node.swarm.service import NodeService
@@ -32,11 +32,10 @@ POWER_TITLES = {
     ACTION_SUSPEND: "🌙 Усыпить машину",
 }
 RESTART_NODE_TITLE = "🔄 Перезапустить ноду"
+ACTION_POWER_BLOCKERS = "power_blockers"
+POWER_BLOCKERS_TITLE = "🛌 Что мешает выключению"
 
 POWER_DELAY_S = 1.0
-DRAIN_POLL_S = 10.0
-DRAIN_GRACE_S = 30.0
-IDLE_RECHECK_S = 600.0
 RESTART_DEFER_POLL_S = 30.0
 RESTART_DEFER_MAX_S = 1800.0
 PARK_TIMEOUT_S = 5.0
@@ -108,13 +107,12 @@ class PowerActions:
         router: NodeRouter,
         request_restart: Callable[[], None],
         blockers: Sequence[BlockerProvider] = (),
+        before_power: Sequence[str] = (),
         run: CommandRunner = run_command,
         sleep: Sleep = asyncio.sleep,
-        emit: EventEmitter | None = None,
     ) -> None:
         self._router = router
-        self._emit = emit
-        self._idle_blocked_by: list[str] = []
+        self._before_power = tuple(before_power)
         self._request_restart = request_restart
         self._blockers = tuple(blockers)
         self._run = run
@@ -128,6 +126,7 @@ class PowerActions:
         if power:
             for action, title in POWER_TITLES.items():
                 actions.add(ActionSpec(id=action, title=title), self._power_handler(action))
+            actions.add(ActionSpec(id=ACTION_POWER_BLOCKERS, title=POWER_BLOCKERS_TITLE), self._power_blockers)
 
     def _keep(self, name: str, work: Awaitable[None]) -> None:
         task = asyncio.ensure_future(work)
@@ -150,23 +149,9 @@ class PowerActions:
 
         return handler
 
-    async def maybe_auto_poweroff_idle(self) -> bool:
-        blockers, sessions = await self._collect_blockers()
-        if not blockers:
-            self._idle_blocked_by = []
-            self._schedule_power(ACTION_POWEROFF)
-            return True
-        log.info("Выключение по простою отложено — %s", ", ".join(blockers))
-        if sessions == self._idle_blocked_by:
-            return False
-        self._idle_blocked_by = sessions
-        if self._emit is not None and sessions:
-            await emit_quietly(
-                self._emit,
-                EVENT_IDLE_POWER_BLOCKED,
-                {"node": self._router.node_id, "sessions": sessions},
-            )
-        return False
+    async def _power_blockers(self, args: dict[str, Any]) -> dict[str, Any]:
+        blockers, _ = await self._collect_blockers()
+        return {"blockers": blockers}
 
     async def _poweroff_if_idle(self) -> dict[str, Any]:
         blockers, _ = await self._collect_blockers()
@@ -191,6 +176,7 @@ class PowerActions:
         log.warning("Power-действие %s: выполняю %s через %.0f с", action, argv, POWER_DELAY_S)
 
         async def work() -> None:
+            await run_hooks(self._before_power, [action], run=self._run)
             code, _, stderr = await self._run(argv)
             if code != 0:
                 log.error("Power-команда %s завершилась с кодом %s: %s", argv, code, stderr.strip())
@@ -293,89 +279,14 @@ class PowerActions:
         self._restart_now()
 
 
-class DrainWatch:
-    def __init__(
-        self,
-        node_service: NodeService,
-        router: NodeRouter,
-        *,
-        idle_poweroff: bool,
-        power: PowerActions,
-        sleep: Sleep = asyncio.sleep,
-    ) -> None:
-        self._node_service = node_service
-        self._router = router
-        self._idle_poweroff = idle_poweroff
-        self._power = power
-        self._sleep = sleep
-
-    def attach(self) -> None:
-        self._node_service._drain_task = None
-        self._node_service.start_drain_watch = self.start
-        self._node_service.stop_drain_watch = self.stop
-
-    def start(self) -> None:
-        running = getattr(self._node_service, "_drain_task", None)
-        if not self._idle_poweroff or (running is not None and not running.done()):
-            return
-        self._node_service._drain_task = asyncio.ensure_future(self._watch())
-        self._node_service._drain_task.set_name("drain-watch")
-
-    async def stop(self) -> None:
-        task = self._node_service._drain_task
-        if task is None:
-            return
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-
-    async def _watch(self) -> None:
-        worked = False
-        pause = DRAIN_POLL_S
-        while True:
-            try:
-                await self._sleep(pause)
-                pause = DRAIN_POLL_S
-                if self._router.busy_services():
-                    worked = True
-                    continue
-                if not worked:
-                    continue
-                await self._sleep(DRAIN_GRACE_S)
-                if self._router.busy_services():
-                    continue
-                log.info("Службы свободны — проверяю выключение по простою")
-                if await self._power.maybe_auto_poweroff_idle():
-                    worked = False
-                else:
-                    pause = IDLE_RECHECK_S
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("Слежение за освобождением служб сорвалось")
-
-
 def register_power(
     node_service: NodeService,
     *,
     kind: str,
     power_controllable: bool | None,
     router: NodeRouter,
-    idle_poweroff: bool = False,
-    sleep: Sleep = asyncio.sleep,
     **kwargs: Any,
 ) -> None:
     if power_controllable is None:
         power_controllable = traits_for(kind).power_controllable
-    power = PowerActions(router=router, sleep=sleep, **kwargs)
-    power.register(node_service, power=power_controllable)
-    drain = DrainWatch(
-        node_service,
-        router,
-        idle_poweroff=idle_poweroff and power_controllable,
-        power=power,
-        sleep=sleep,
-    )
-    drain.attach()
+    PowerActions(router=router, **kwargs).register(node_service, power=power_controllable)

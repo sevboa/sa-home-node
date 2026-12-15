@@ -37,7 +37,8 @@ ENDPOINT = "tcp://192.0.2.10:8710"
 TEXTS = ("svc", "svc-s", "svc-i@one:standby")
 OWN_ACTIONS = {
     "start", "stop", "restart", "assign", "unassign", "report_ready", "list_instances", "get_instance_config",
-    "trigger_peers", "swarm_join", "join", "restart_node", "poweroff", "reboot", "suspend", "check_update", "update",
+    "trigger_peers", "swarm_join", "join", "restart_node", "poweroff", "reboot", "suspend", "power_blockers", "check_update",
+    "update",
 }
 REPLIES = json.loads((FIXTURES / "replies.json").read_text(encoding="utf-8"))
 ERRORS = REPLIES["errors"]

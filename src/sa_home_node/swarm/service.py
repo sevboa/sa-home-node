@@ -51,6 +51,7 @@ NODE_ACTION_ORDER = (
     "poweroff",
     "reboot",
     "suspend",
+    "power_blockers",
     "close_ssh_sessions",
     "list_instances",
     "get_instance_config",

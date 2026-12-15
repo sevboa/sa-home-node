@@ -159,7 +159,8 @@ def test_supervisor_keys_read(tmp_path: Path) -> None:
     p = write(
         tmp_path,
         '[node]\nid = "n"\nassignments = ["svc", "svc-i@one:standby"]\nrestart_delay_s = 3.0\n'
-        'stop_timeout_s = 30.0\npower_controllable = false\nidle_poweroff = true\n'
+        'stop_timeout_s = 30.0\npower_controllable = false\n'
+        'on_start = ["start-daemon"]\nbefore_power = ["say-goodbye"]\n'
         '\n[node.power_rule]\nsvc_service = "x"\n\n[swarm]\nfailover_grace_s = 60.0\n'
         'superior_ready_timeout_s = 25.0\n',
     )
@@ -168,7 +169,8 @@ def test_supervisor_keys_read(tmp_path: Path) -> None:
     assert cfg.node.restart_delay_s == 3.0
     assert cfg.node.stop_timeout_s == 30.0
     assert cfg.node.power_controllable is False
-    assert cfg.node.idle_poweroff is True
+    assert cfg.node.on_start == ["start-daemon"]
+    assert cfg.node.before_power == ["say-goodbye"]
     s = swarm_section(cfg)
     assert s.failover_grace_s == 60.0
     assert s.superior_ready_timeout_s == 25.0

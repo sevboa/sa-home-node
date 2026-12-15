@@ -11,7 +11,8 @@ from sa_home_node.content import ContentStore
 from sa_home_node.host import current
 from sa_home_node.host.base import install_stop_handlers
 from sa_home_node.lifecycle.dist import WheelReplicator, register_dist
-from sa_home_node.lifecycle.power import register_power
+from sa_home_node.lifecycle.hooks import run_hooks
+from sa_home_node.lifecycle.power import register_power, run_command
 from sa_home_node.lifecycle.shutdown import STEP_TIMEOUT_S, ShutdownBudget, arm_hard_exit
 from sa_home_node.lifecycle.update import origin_repo_url, register_update
 from sa_home_node.plugins import (
@@ -220,8 +221,7 @@ async def run_node(
         request_restart=request_restart,
         router=router,
         blockers=bind_power_blockers(plugins, contexts),
-        emit=swarm.emit,
-        idle_poweroff=cfg.node.idle_poweroff,
+        before_power=cfg.node.before_power,
     )
     register_wake(node_service)
     register_update(node_service, repo=origin_repo_url(), emit=swarm.emit)
@@ -232,9 +232,9 @@ async def run_node(
     )
     register_dist(node_service, cfg, replicator=wheel_replicator)
 
+    start_hooks: asyncio.Future | None = None
     try:
         await swarm.start()
-        node_service.start_drain_watch()
         for assignment in parse_valid(assignments):
             spec = table.spec(assignment.service)
             if spec is None or spec.name in router.local_services:
@@ -253,8 +253,11 @@ async def run_node(
             ", ".join(supervisor.services),
             ", ".join(router.peers) or "—",
         )
+        start_hooks = asyncio.ensure_future(run_hooks(cfg.node.on_start, run=run_command))
         await stop_event.wait()
     finally:
+        if start_hooks is not None:
+            start_hooks.cancel()
         if remove_handlers is not None:
             remove_handlers()
         log.info("Останов ноды...")
@@ -270,7 +273,6 @@ async def run_node(
         )
         for name, link in list(router.local_services.items()):
             await budget.step(f"линк {name}", link.stop())
-        await budget.step("слежение за освобождением", node_service.stop_drain_watch())
         await budget.step("рой", swarm.stop())
         if budget.overdue:
             log.error("Нода остановлена с оговорками: не уложились [%s]", ", ".join(budget.overdue))

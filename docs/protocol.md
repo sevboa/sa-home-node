@@ -104,7 +104,7 @@
 Службу `node` отдаёт каждая нода; её действия видны в `describe`, порядок кнопок задаёт `NODE_ACTION_ORDER`
 (`swarm/service.py`): `start`, `stop`, `restart`, `assign`, `unassign`, `send_wol`, `report_ready`, `trigger_peers`,
 `swarm_join`, `join`, `restart_node`, `check_update`, `update`, `poweroff`, `reboot`, `suspend`,
-`close_ssh_sessions`, `list_instances`, `get_instance_config`. Действия, которых на ноде нет, пропускаются; действия
+`power_blockers`, `close_ssh_sessions`, `list_instances`, `get_instance_config`. Действия, которых на ноде нет, пропускаются; действия
 плагинов (`Plugin.node_actions`) и прочих вкладов, не названные в списке, идут после, в порядке регистрации.
 Действия роя (`send_wol`, `trigger_peers`, `swarm_join`, `join`) описаны в [swarm](swarm.md).
 
@@ -120,6 +120,7 @@
 | `get_instance_config` | `service`, `instance` | `{meta, content}`, `content` — текст пакета UTF-8 | есть каталог пакетов |
 | `send_wol` | `mac` — строка (обязательный) | `{sent: true, mac: ...}` | есть проводной интерфейс с WoL (`wake` в `hello`) |
 | `poweroff`, `reboot`, `suspend` | нет (у `poweroff` допустим `if_idle: true`) | `{scheduled, delay_s: 1.0}`; `poweroff` с `if_idle` — `{done, blockers}` | `[node].power_controllable` или тип ноды |
+| `power_blockers` | нет | `{blockers}` — что сейчас мешает `poweroff` с `if_idle`, ничего не выключает | как у `poweroff` |
 | `restart_node` | нет (допустим `force: true`) | `{scheduled: "restart_node", delay_s: 1.0}` или `{deferred, max_wait_s, message}` | всегда |
 | `check_update` | нет | `{repo, running, installed, latest}` | есть источник обновления |
 | `update` | нет | `{up_to_date, version, restart_required}` или `{scheduled, target_version}` (на Windows ещё `via: "scheduled_task"`) | есть источник обновления |
@@ -191,7 +192,6 @@
 | `singleton_yielded` | `{slot, node}` |
 | `instance_config_changed` | `meta` пакета, без содержимого |
 | `update_finished` | `{ok, version, error}` |
-| `idle_power_blocked` | `{node, sessions}` — выключению по простою мешают SSH- или tmux-сессии |
 
 ### Коды выхода
 

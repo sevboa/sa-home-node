@@ -205,6 +205,11 @@
         "params": []
       },
       {
+        "id": "power_blockers",
+        "title": "🛌 Что мешает выключению",
+        "params": []
+      },
+      {
         "id": "close_ssh_sessions",
         "title": "🔌 Закрыть SSH+tmux и выключить",
         "params": []
