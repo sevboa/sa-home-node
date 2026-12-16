@@ -16,6 +16,7 @@ from sa_home_node.lifecycle.power import (
     RESTART_DEFER_POLL_S,
     register_power,
     run_command,
+    shutdown_inhibitors,
     ssh_sessions,
     tmux_sessions,
 )
@@ -41,6 +42,7 @@ class FakeCommands:
         self.calls: list[list[str]] = []
         self.sessions = False
         self.tmux = ""
+        self.inhibitors: list[list[Any]] = []
         self.missing: set[str] = set()
         self.power_code = 0
 
@@ -58,6 +60,8 @@ class FakeCommands:
             return 0, SESSION_PROPS[argv[2]], ""
         if argv[0] == "tmux":
             return 0, self.tmux, ""
+        if argv[0] == "busctl":
+            return 0, json.dumps({"type": "a(ssssuu)", "data": [self.inhibitors]}), ""
         raise AssertionError(argv)
 
     def power_calls(self) -> list[list[str]]:
@@ -155,8 +159,11 @@ async def test_plugin_blockers_come_last() -> None:
 
     world = World("workstation", None, (first, second))
     world.commands.sessions, world.commands.tmux = True, "main\n"
+    world.commands.inhibitors = [["shutdown", "dl", "качается", "block", 1000, 7]]
     reply = await world.run("poweroff", {"if_idle": True})
-    assert reply["blockers"] == ["службы: svc", "user, pts/0, с 10:00", "tmux: main", "плагин: a"]
+    assert reply["blockers"] == [
+        "службы: svc", "user, pts/0, с 10:00", "tmux: main", "блокировка: dl — качается", "плагин: a",
+    ]
 
 
 async def test_power_blockers_reports_without_powering_off() -> None:
@@ -183,7 +190,7 @@ async def test_before_power_hooks_run_with_action_before_power_command() -> None
 
 async def test_missing_session_tools_are_no_blockers(world: World) -> None:
     world.svc.busy = False
-    world.commands.missing = {"loginctl", "tmux"}
+    world.commands.missing = {"loginctl", "tmux", "busctl"}
     assert await world.run("poweroff", {"if_idle": True}) == {"done": True, "blockers": []}
 
 
@@ -197,6 +204,35 @@ async def test_session_defaults() -> None:
     assert await ssh_sessions(sparse) == ["?, ?, с ?", "?, ?, с ?"]
     commands.tmux = "a\n\nb\n"
     assert await tmux_sessions(commands) == ["tmux: a", "tmux: b"]
+
+
+@pytest.mark.parametrize(
+    ("inhibitors", "expected"),
+    [
+        (
+            [
+                ["shutdown:sleep", "dl", "качается", "block", 1000, 7],
+                ["shutdown", "nm", "", "block", 0, 8],
+                ["shutdown", "late", "сеть", "delay", 0, 9],
+                ["sleep", "lid", "крышка", "block", 0, 10],
+            ],
+            ["блокировка: dl — качается", "блокировка: nm"],
+        ),
+        ([], []),
+    ],
+)
+async def test_shutdown_inhibitors_keep_only_blocking_shutdown(inhibitors: list, expected: list[str]) -> None:
+    commands = FakeCommands()
+    commands.inhibitors = inhibitors
+    assert await shutdown_inhibitors(commands) == expected
+
+
+@pytest.mark.parametrize("reply", [(1, "", "нет шины"), (0, "не json", ""), (0, "{}", "")])
+async def test_unreadable_inhibitors_are_no_blockers(reply: tuple[int, str, str]) -> None:
+    async def broken(argv: list[str]) -> tuple[int, str, str]:
+        return reply
+
+    assert await shutdown_inhibitors(broken) == []
 
 
 async def test_failed_power_command_is_logged(world: World, caplog: pytest.LogCaptureFixture) -> None:

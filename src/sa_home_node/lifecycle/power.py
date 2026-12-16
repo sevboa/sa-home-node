@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
@@ -43,6 +44,10 @@ ARG_FORCE = "force"
 ARG_IF_IDLE = "if_idle"
 
 LOGIND_SESSION_PROPS = ("Remote", "Name", "TTY", "Timestamp")
+LIST_INHIBITORS_ARGV = [
+    "busctl", "call", "--json=short", "org.freedesktop.login1", "/org/freedesktop/login1",
+    "org.freedesktop.login1.Manager", "ListInhibitors",
+]
 
 CommandOutput = tuple[int, str, str]
 CommandRunner = Callable[[list[str]], Awaitable[CommandOutput]]
@@ -98,6 +103,19 @@ async def tmux_sessions(run: CommandRunner) -> list[str]:
     except OSError:
         return []
     return [f"tmux: {line}" for line in raw.splitlines() if line.strip()]
+
+
+async def shutdown_inhibitors(run: CommandRunner) -> list[str]:
+    try:
+        code, raw, _ = await run(LIST_INHIBITORS_ARGV)
+        inhibitors = json.loads(raw)["data"][0] if code == 0 else []
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return []
+    return [
+        f"блокировка: {who} — {why}" if why else f"блокировка: {who}"
+        for what, who, why, mode, *_ in inhibitors
+        if mode == "block" and "shutdown" in what.split(":")
+    ]
 
 
 class PowerActions:
@@ -167,6 +185,7 @@ class PowerActions:
         sessions = await ssh_sessions(self._run)
         sessions += await tmux_sessions(self._run)
         blockers += sessions
+        blockers += await shutdown_inhibitors(self._run)
         for provider in self._blockers:
             blockers += await provider()
         return blockers, sessions
