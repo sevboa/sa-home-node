@@ -12,7 +12,10 @@ CPU/GPU/дисков, SMART-снимки, host-метрики ноды и ист
 - `SensorProvider` (`providers.py`) — точка расширения платформы: `platform`, `read_cpu`, `read_disks`,
   `read_disk_summaries`, `problem`. Поставщики приходят из `Plugin.sensor_providers`; `SensorSource` выбирает
   поставщика по `host.current().name`. Для Linux и прочих платформ с поставщиком совпадения нет — работают
-  встроенные чтения (psutil/`sensors -j`, `smartctl`, `nvidia-smi`, `/proc`).
+  встроенные чтения (`/sys/class/hwmon` с fallback на `psutil`/`sensors -j`, `smartctl`, `nvidia-smi`, `/proc`).
+- Нормализация CPU (`sensors/cpu.py`): каждый физический процессор (сокет) отдаётся отдельным показанием
+  `cpu:<socket>` (`cpu:0`, `cpu:1`, …) с максимальной температурой сокета; не-CPU чипы (`nvme`, `drivetemp`,
+  `iwlwifi`, `amdgpu`, `nouveau`) исключаются, а `acpitz` используется только если нет выделенного CPU-датчика.
 - Windows: ни psutil, ни WMI температур не дают, а в ядре поставщика нет. Без плагина-поставщика CPU и диски на
   Windows пусты (окно без поставщика), история отключений и SMART-снимки там тоже не снимаются; host-метрики
   читаются из `/proc`, то есть только на Linux.
