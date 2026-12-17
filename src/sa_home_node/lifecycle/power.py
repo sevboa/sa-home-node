@@ -161,8 +161,8 @@ class PowerActions:
 
     def _power_handler(self, action: str):
         async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            if action == ACTION_POWEROFF and args.get(ARG_IF_IDLE) is True:
-                return await self._poweroff_if_idle()
+            if args.get(ARG_IF_IDLE) is True:
+                return await self._power_if_idle(action)
             return self._schedule_power(action)
 
         return handler
@@ -171,12 +171,12 @@ class PowerActions:
         blockers, _ = await self._collect_blockers()
         return {"blockers": blockers}
 
-    async def _poweroff_if_idle(self) -> dict[str, Any]:
+    async def _power_if_idle(self, action: str) -> dict[str, Any]:
         blockers, _ = await self._collect_blockers()
         if blockers:
-            log.info("выключение по просьбе отложено — %s", ", ".join(blockers))
+            log.info("%s по просьбе отложено — %s", action, ", ".join(blockers))
             return {"done": False, "blockers": blockers}
-        self._schedule_power(ACTION_POWEROFF)
+        self._schedule_power(action)
         return {"done": True, "blockers": []}
 
     async def _collect_blockers(self) -> tuple[list[str], list[str]]:

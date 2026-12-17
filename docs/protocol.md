@@ -119,8 +119,8 @@
 | `list_instances` | `service` | `{service, instances: [meta]}` | есть каталог пакетов |
 | `get_instance_config` | `service`, `instance` | `{meta, content}`, `content` — текст пакета UTF-8 | есть каталог пакетов |
 | `send_wol` | `mac` — строка (обязательный) | `{sent: true, mac: ...}` | есть проводной интерфейс с WoL (`wake` в `hello`) |
-| `poweroff`, `reboot`, `suspend` | нет (у `poweroff` допустим `if_idle: true`) | `{scheduled, delay_s: 1.0}`; `poweroff` с `if_idle` — `{done, blockers}` | `[node].power_controllable` или тип ноды |
-| `power_blockers` | нет | `{blockers}` — что сейчас мешает `poweroff` с `if_idle`, ничего не выключает | как у `poweroff` |
+| `poweroff`, `reboot`, `suspend` | нет (допустим `if_idle: true`) | `{scheduled, delay_s: 1.0}`; с `if_idle` — `{done, blockers}` | `[node].power_controllable` или тип ноды |
+| `power_blockers` | нет | `{blockers}` — что сейчас мешает действию питания с `if_idle`, ничего не выключает | как у `poweroff` |
 | `restart_node` | нет (допустим `force: true`) | `{scheduled: "restart_node", delay_s: 1.0}` или `{deferred, max_wait_s, message}` | всегда |
 | `check_update` | нет | `{repo, running, installed, latest}` | есть источник обновления |
 | `update` | нет | `{up_to_date, version, restart_required}` или `{scheduled, target_version}` (на Windows ещё `via: "scheduled_task"`) | есть источник обновления |

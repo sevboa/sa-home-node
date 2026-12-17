@@ -150,6 +150,17 @@ async def test_blocked_poweroff_runs_nothing_and_if_idle_must_be_true(world: Wor
     assert await world.run("poweroff", {"if_idle": "yes"}) == {"scheduled": "poweroff", "delay_s": 1.0}
 
 
+@pytest.mark.parametrize("action", ["suspend", "reboot"])
+async def test_if_idle_guards_every_power_action(world: World, action: str) -> None:
+    assert (await world.run(action, {"if_idle": True}))["done"] is False
+    await asyncio.sleep(0)
+    assert world.commands.power_calls() == [] and world.clock.sleeps == []
+    world.svc.busy = False
+    assert await world.run(action, {"if_idle": True}) == {"done": True, "blockers": []}
+    await wait_for(lambda: len(world.commands.power_calls()) == 1)
+    assert world.commands.power_calls() == [["fake-power", action]]
+
+
 async def test_plugin_blockers_come_last() -> None:
     async def first() -> list[str]:
         return ["плагин: a"]
