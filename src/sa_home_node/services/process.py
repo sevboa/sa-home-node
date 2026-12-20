@@ -124,7 +124,13 @@ class ProcessService(SlotBase):
             try:
                 proc = await asyncio.create_subprocess_exec(*self._argv, **self._host.spawn_kwargs())
             except OSError as exc:
-                log.error("Не удалось запустить службу %s: %s", self.name, exc)
+                self._mark_crashed()
+                log.error(
+                    "Не удалось запустить службу %s: %s — перезапуск через %.0f с",
+                    self.name,
+                    exc,
+                    self._restart_delay,
+                )
                 self._spawned.set()
                 await self._failed(error=str(exc))
                 await asyncio.sleep(self._restart_delay)
@@ -132,6 +138,7 @@ class ProcessService(SlotBase):
             try:
                 self._proc = proc
                 self._status = RUNNING
+                self._mark_started()
                 self._spawned.set()
                 self.started_at = utc_now().isoformat()
                 log.info("Служба %s запущена (pid=%s)", self.name, proc.pid)
@@ -151,6 +158,7 @@ class ProcessService(SlotBase):
                     log.warning("Служба %s вытеснена другим экземпляром — не перезапускаю", self.name)
                     await self._fenced()
                     break
+                self._mark_crashed()
                 log.warning(
                     "Служба %s завершилась (код %s) — перезапуск через %.0f с",
                     self.name,
@@ -160,15 +168,16 @@ class ProcessService(SlotBase):
                 self.restarts += 1
                 await self._failed(exit_code=rc)
             except Exception:
+                self._proc = None
+                if not self._desired_running:
+                    break
+                self._mark_crashed()
                 log.exception(
                     "Служба %s: необработанная ошибка в цикле наблюдения — "
                     "считаю падением, перезапуск через %.0f с",
                     self.name,
                     self._restart_delay,
                 )
-                self._proc = None
-                if not self._desired_running:
-                    break
                 self.restarts += 1
                 await self._failed(error="supervisor_internal_error")
             await asyncio.sleep(self._restart_delay)

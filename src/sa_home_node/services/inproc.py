@@ -77,6 +77,7 @@ class InProcessService(SlotBase):
             try:
                 self.started_at = utc_now().isoformat()
                 self._status = RUNNING
+                self._mark_started()
                 call_quietly(self._on_spawned, self.name)
                 await self._event(EVENT_SERVICE_STARTED, pid=None)
                 await self._spec.run(self.ctx)
@@ -85,6 +86,7 @@ class InProcessService(SlotBase):
                 await self._fenced()
                 break
             except Exception as exc:
+                self._mark_crashed()
                 log.exception("Служба %s упала, перезапуск через %.0f с", self.name, self._restart_delay)
                 self.restarts += 1
                 self._status = RESTARTING
