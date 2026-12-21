@@ -30,6 +30,7 @@ dev = [
     "pytest-xdist>=3.5",
     "pytest-timeout>=2.3",
     "ruff>=0.4",
+    "ty>=1.5",
 ]
 
 [tool.setuptools.packages.find]
@@ -47,3 +48,13 @@ pythonpath = ["tests"]
 [tool.ruff]
 line-length = 110
 target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "I", "UP", "ASYNC"]
+ignore = ["ASYNC109"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ASYNC110"]
+
+[tool.ty.environment]
+root = ["./src"]

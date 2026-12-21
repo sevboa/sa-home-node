@@ -98,7 +98,10 @@ def run(args: argparse.Namespace) -> int:
             return local.run_apply(
                 config, plugins, bundle=args.bundle, yes=args.yes, wipe_db=args.wipe_db
             )
-        return asyncio.run(_run_remote(args, config, plugins[0].backup))
+        spec = plugins[0].backup
+        if not isinstance(spec, BackupSpec):
+            raise RestoreError("нет плагина с бэкапом")
+        return asyncio.run(_run_remote(args, config, spec))
     except (ConfigError, PluginError) as exc:
         print(f"ошибка: {exc}", file=sys.stderr)
         return 2
@@ -195,7 +198,7 @@ async def _run_remote(args: argparse.Namespace, config: NodeConfig, spec: Backup
         await client.close()
     print(rs.summarize_bundle(spec, bundle))
     if args.dry_run:
-        target = Path(args.dry_run).expanduser()
+        target = await asyncio.to_thread(Path(args.dry_run).expanduser)
         written = bundles.write_dir(target, bundle, rs.summarize_bundle(spec, bundle))
         print(
             f"\nРазложено в {target}: " + ", ".join(p.name for p in written) + " (каталог 0700, файлы 0600)."

@@ -269,8 +269,12 @@ def fake_reader(files: dict[str, tuple[str, str]]):
 
 
 def scan_files():
-    both = lambda name: (text(name), text(name))
-    pair = lambda name: (text(f"{name}-1"), text(f"{name}-2"))
+    def both(name):
+        return (text(name), text(name))
+
+    def pair(name):
+        return (text(f"{name}-1"), text(f"{name}-2"))
+
     files = {
         "/proc/stat": pair("proc-stat"),
         "/proc/vmstat": pair("vmstat"),

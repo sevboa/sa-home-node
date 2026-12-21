@@ -190,7 +190,7 @@ async def test_flow(scenario, db, monkeypatch):
             payloads = {
                 "create": args[0] if op == "create" else None,
                 "fire_now": {"task_id": args[0]},
-                "match_event": dict(zip(("node", "event_type"), args)),
+                "match_event": dict(zip(("node", "event_type"), args, strict=False)),
             }
             payload = payloads[op]
             replies.append({"action": op, "reply": await svc.run_command(op, payload)})

@@ -9,6 +9,11 @@ from pathlib import Path
 from sa_home_node import __version__
 from sa_home_node.proto.endpoints import merge_endpoints
 from sa_home_node.proto.wire import MSG_EVENT, Envelope
+from sa_home_node.swarm.events import (
+    EVENT_NODE_JOINED,
+    EVENT_NODE_LEAVING,
+    EVENT_RESTART_APPLIED,
+)
 from sa_home_node.swarm.link import PeerLink
 from sa_home_node.swarm.router import NodeRouter
 from sa_home_node.swarm.state import NodeState
@@ -101,12 +106,6 @@ class EventRelay:
             except Exception:
                 log.exception("Ошибка в обработчике события")
 
-
-from sa_home_node.swarm.events import (
-    EVENT_NODE_JOINED,
-    EVENT_NODE_LEAVING,
-    EVENT_RESTART_APPLIED,
-)
 
 ANNOUNCE_VERSION_RETRY_S = 5.0
 ANNOUNCE_VERSION_WINDOW_S = 120.0

@@ -64,7 +64,7 @@ def test_execstart_is_run_subcommand_with_config(config_path, unit_home):
     from sa_home_node.migrate import unit
 
     text = unit(config_path, write=False, executable=EXE)
-    line = next(l for l in text.splitlines() if l.startswith("ExecStart="))
+    line = next(row for row in text.splitlines() if row.startswith("ExecStart="))
     assert line == f"ExecStart={EXE} run --config {config_path}"
 
 
@@ -72,7 +72,7 @@ def test_path_env_puts_local_bin_first(config_path, unit_home):
     from sa_home_node.migrate import unit
 
     text = unit(config_path, write=False, executable=EXE)
-    line = next(l for l in text.splitlines() if l.startswith("Environment=PATH="))
+    line = next(row for row in text.splitlines() if row.startswith("Environment=PATH="))
     value = line[len("Environment=PATH=") :]
     assert value.split(":")[0] == str(unit_home / ".local/bin")
     assert "/usr/bin" in value
