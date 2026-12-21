@@ -220,3 +220,12 @@ def test_context_sees_sections_of_all_plugins(tmp_path: Path) -> None:
     ctx = make_context(host, config, write_content(tmp_path, ""), plugins=(host, other))
     assert ctx.sections == {}
     assert ctx.plugin_sections["report"].hour == 21
+
+
+def test_context_lends_only_borrowed_sections_as_raw_tables(tmp_path: Path) -> None:
+    config = write_config(
+        tmp_path, '[node]\nid = "n6"\n\n[chat]\nmodel = "chat-model"\n\n[secret]\ntoken = "t"\n'
+    )
+    borrower = Plugin(name="borrower", borrowed_sections=("chat", "absent"))
+    ctx = make_context(borrower, config, write_content(tmp_path, ""), plugins=(borrower,))
+    assert ctx.borrowed_sections == {"chat": {"model": "chat-model"}, "absent": {}}

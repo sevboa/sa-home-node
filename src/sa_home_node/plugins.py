@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -57,6 +58,7 @@ class ServiceContext:
     state_file: Path | None = None
     assigned_services: frozenset[str] = frozenset()
     plugin_sections: Mapping[str, BaseModel] = field(default_factory=dict)
+    borrowed_sections: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     def assigned(self, *names: str) -> bool:
         return any(name in self.assigned_services for name in names)
@@ -121,6 +123,7 @@ class Plugin:
     ctl_commands: tuple[CtlCommand, ...] | str = ()
     content_templates: Mapping[str, frozenset[str]] = field(default_factory=dict)
     stand_secrets: tuple[str, ...] = ()
+    borrowed_sections: tuple[str, ...] = ()
 
     def __getattribute__(self, name: str):
         value = object.__getattribute__(self, name)
@@ -230,4 +233,5 @@ def make_context(
         state_file=config.state_file,
         assigned_services=assigned,
         plugin_sections={name: config.section(name, model) for p in plugins for name, model in p.sections},
+        borrowed_sections={name: dict(config.sections.get(name) or {}) for name in plugin.borrowed_sections},
     )
