@@ -233,7 +233,7 @@ PLUGIN = Plugin(name="svc", fixups=svc_fixups)
 
 ### Своя БД плагина (`sa_home_node.db`)
 
-- `Database(path)` — SQLite через aiosqlite: `open()` (WAL, внешние ключи, `busy_timeout` 5 с), `close()`,
+- `Database(path)` — SQLite через aiosqlite: `open(*, synchronous=None, quick_check=False)` (WAL, внешние ключи, `busy_timeout` 5 с; опционально задаёт `PRAGMA synchronous` и проверяет `PRAGMA quick_check` до переключения в WAL), `close()`,
   `conn`, `transaction()`, `fetch_one`, `fetch_all`. Схему плагин применяет сам (`conn.executescript`).
 - `add_column_if_missing(db, table, column, decl)` — миграция «добавить столбец», `True`, если добавлен.
 

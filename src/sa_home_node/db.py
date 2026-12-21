@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -9,6 +10,8 @@ from typing import Any
 import aiosqlite
 
 log = logging.getLogger(__name__)
+
+SYNCHRONOUS_MODES = frozenset({"OFF", "NORMAL", "FULL", "EXTRA"})
 
 
 class Database:
@@ -22,15 +25,41 @@ class Database:
             raise RuntimeError("Database не открыта (вызовите open())")
         return self._conn
 
-    async def open(self) -> None:
+    async def open(self, *, synchronous: str | None = None, quick_check: bool = False) -> None:
+        sync_mode: str | None = None
+        if synchronous is not None:
+            if not isinstance(synchronous, str):
+                raise ValueError(f"неверный режим synchronous: {synchronous!r}")
+            sync_mode = synchronous.upper()
+            if sync_mode not in SYNCHRONOUS_MODES:
+                raise ValueError(f"неверный режим synchronous: {synchronous!r}")
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = await aiosqlite.connect(self._path)
-        self._conn.row_factory = aiosqlite.Row
-        await self._conn.execute("PRAGMA journal_mode=WAL")
-        await self._conn.execute("PRAGMA foreign_keys=ON")
-        await self._conn.execute("PRAGMA busy_timeout=5000")
-        await self._conn.commit()
+        conn = await aiosqlite.connect(self._path)
+        self._conn = conn
+        try:
+            conn.row_factory = aiosqlite.Row
+            await conn.execute("PRAGMA busy_timeout=5000")
+            if quick_check:
+                await self._run_quick_check(conn)
+            await conn.execute("PRAGMA journal_mode=WAL")
+            await conn.execute("PRAGMA foreign_keys=ON")
+            if sync_mode is not None:
+                await conn.execute(f"PRAGMA synchronous={sync_mode}")
+            await conn.commit()
+        except BaseException:
+            await self.close()
+            raise
         log.info("БД открыта: %s", self._path)
+
+    async def _run_quick_check(self, conn: aiosqlite.Connection) -> None:
+        try:
+            async with conn.execute("PRAGMA quick_check") as cur:
+                rows = [str(row[0]) for row in await cur.fetchall()]
+        except sqlite3.DatabaseError as exc:
+            raise RuntimeError(f"БД {self._path} не прошла PRAGMA quick_check: {exc}") from exc
+        if rows != ["ok"]:
+            detail = "; ".join(rows[:5])
+            raise RuntimeError(f"БД {self._path} не прошла PRAGMA quick_check: {detail}")
 
     async def close(self) -> None:
         if self._conn is not None:
