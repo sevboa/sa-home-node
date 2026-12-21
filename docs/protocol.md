@@ -60,6 +60,15 @@
 [{"name": "force", "type": "bool", "required": false, "title": "Форсировать"}]}`.
 Параметр: `name`, `type` (по умолчанию `string`), `required` (по умолчанию true),
 `title`, `choices`. Фронтенды строят UI по этому списку, ничего не хардкодят.
+
+Необязательные поля `ActionSpec` (2026-12-21): `description` — текст для модели о том, что делает
+действие; `risk` — риск действия: `read`, `change` или `danger` (константы `DEFAULT_RISK`,
+`ACTION_RISKS`; по умолчанию `change`, неизвестное значение в конверте становится `change`);
+`expose` — признак «показывать действие». У параметра — необязательный `description`. Действия и параметры
+без этих полей сериализуются в те же ключи, что и раньше: `ActionSpec.to_dict` опускает пустой
+`description`, `risk` по умолчанию и `expose: false`; `ActionParam.to_dict` опускает пустой
+`description`. `nodectl describe` (`ctl/calls.py`, `render_describe`) печатает риск каждого
+действия.
 `command` проверяется по описанию: неизвестное действие → `unknown_action`,
 отсутствие обязательного параметра → `bad_request`; неизвестный тип запроса →
 `unknown_type`.

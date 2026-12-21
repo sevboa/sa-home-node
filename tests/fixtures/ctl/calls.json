@@ -115,7 +115,7 @@
      }
     ]
    },
-   "text": "Служба node на n1 (v2.0)\n  status           Статус\n  start            Запустить  (name:str)\n  poweroff         Выключить  (if_idle?:bool, mode:str [soft|hard])\n  a-very-long-action-id Длинное"
+   "text": "Служба node на n1 (v2.0)\n  status           Статус [change]\n  start            Запустить [change]  (name:str)\n  poweroff         Выключить [change]  (if_idle?:bool, mode:str [soft|hard])\n  a-very-long-action-id Длинное [change]"
   }
  ]
 }

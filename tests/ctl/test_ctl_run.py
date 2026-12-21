@@ -137,8 +137,8 @@ async def test_describe(node, capsys):
     _, config = node
     assert await call(config, "describe", "node") == 0
     out = capsys.readouterr().out
-    assert out.startswith("Служба node на n1 (v0.1.0)\n  start            Запустить  (name:str)\n")
-    assert "  poweroff         poweroff\n" in out
+    assert out.startswith("Служба node на n1 (v0.1.0)\n  start            Запустить [change]  (name:str)\n")
+    assert "  poweroff         poweroff [change]\n" in out
 
 
 async def test_proto_error(node, capsys):

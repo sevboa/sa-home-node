@@ -32,5 +32,8 @@ def render_describe(desc: ServiceDescription) -> str:
             + (f" [{'|'.join(p.choices)}]" if p.choices else "")
             for p in action.params
         )
-        lines.append(f"  {action.id:16} {action.title}" + (f"  ({params})" if params else ""))
+        lines.append(
+            f"  {action.id:16} {action.title} [{action.risk}]"
+            + (f"  ({params})" if params else "")
+        )
     return "\n".join(lines)

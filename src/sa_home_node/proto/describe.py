@@ -108,6 +108,7 @@ class ActionParam:
     required: bool = True
     title: str | None = None
     choices: tuple[str, ...] | None = None
+    description: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         raw: dict[str, Any] = {"name": self.name, "type": self.type, "required": self.required}
@@ -115,6 +116,8 @@ class ActionParam:
             raw["title"] = self.title
         if self.choices is not None:
             raw["choices"] = list(self.choices)
+        if self.description is not None:
+            raw["description"] = self.description
         return raw
 
     @classmethod
@@ -126,7 +129,20 @@ class ActionParam:
             required=bool(raw.get("required", True)),
             title=raw.get("title"),
             choices=tuple(str(c) for c in choices) if choices is not None else None,
+            description=raw.get("description"),
         )
+
+
+RISK_READ = "read"
+RISK_CHANGE = "change"
+RISK_DANGER = "danger"
+DEFAULT_RISK = RISK_CHANGE
+ACTION_RISKS = frozenset({RISK_READ, RISK_CHANGE, RISK_DANGER})
+
+
+def _normalize_risk(raw: Any) -> str:
+    risk = str(raw) if raw is not None else ""
+    return risk if risk in ACTION_RISKS else DEFAULT_RISK
 
 
 @dataclass(frozen=True)
@@ -134,9 +150,23 @@ class ActionSpec:
     id: str
     title: str
     params: tuple[ActionParam, ...] = ()
+    description: str | None = None
+    risk: str = DEFAULT_RISK
+    expose: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "title": self.title, "params": [p.to_dict() for p in self.params]}
+        raw: dict[str, Any] = {
+            "id": self.id,
+            "title": self.title,
+            "params": [p.to_dict() for p in self.params],
+        }
+        if self.description is not None:
+            raw["description"] = self.description
+        if self.risk != DEFAULT_RISK:
+            raw["risk"] = self.risk
+        if self.expose:
+            raw["expose"] = True
+        return raw
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ActionSpec:
@@ -144,6 +174,9 @@ class ActionSpec:
             id=str(raw["id"]),
             title=str(raw.get("title", raw["id"])),
             params=tuple(ActionParam.from_dict(p) for p in raw.get("params", [])),
+            description=raw.get("description"),
+            risk=_normalize_risk(raw.get("risk")),
+            expose=raw.get("expose") is True,
         )
 
 
