@@ -43,7 +43,7 @@ class Database:
         conn = self.conn
         try:
             yield conn
-        except Exception:
+        except BaseException:
             await conn.rollback()
             raise
         else:
