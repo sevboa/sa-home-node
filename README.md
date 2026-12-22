@@ -4,8 +4,6 @@
 разговаривает с соседями. Одна из нод держит Telegram-бота, через которого рой управляется.
 Всё, что специфично для владельца (ассистент, VPN, модели, тексты), подключается плагинами и контентом.
 
-Статус: ранний каркас, идёт перенос из прототипа.
-
 ## Устройство
 - `src/sa_home_node/` — пакет ядра.
 - `docs/` — описание модулей.
@@ -18,10 +16,14 @@
 - Отложенные задачи (плагин `tasks`) — очередь команд с таймерами и ожиданием событий — [docs/tasks.md](docs/tasks.md).
 
 ## Зависимости
-- Python 3.11+. Основные: `aiogram`, `aiohttp-socks`, `aiosqlite`, `certifi`, `cryptography`, `psutil`,
-  `pydantic-settings`. `cryptography` обязателен: команду `backup` грузит общий CLI.
-- На Python 3.11 `aiogram` закреплён на 3.32: с 3.33 он не импортируется (`TypeError: unhashable type:
-  'FailFast'` в `aiogram.types`), проверено 2026-11-26.
+- Python 3.11+. Основные: `aiosqlite`, `cryptography`, `psutil`, `pydantic-settings`.
+  `cryptography` обязателен: команду `backup` грузит общий CLI.
+
+## Правила кода
+- В `src/` и `tests/` нет докстрингов и обычных комментариев; допустимы только прагмы (`# noqa`,
+  `# type:`, `# pragma:`, `# fmt:`, `# ruff:`) и однострочные `# WHY:` / `# INVARIANT:` до 100
+  символов, не более 5 на файл.
+- Проверки перед сдачей: `ruff check src tests` и `python tools/check_types.py --base <ref>`.
 
 ## Лицензия
 [PolyForm Noncommercial 1.0.0](LICENSE): пользоваться, изменять и распространять можно в некоммерческих
