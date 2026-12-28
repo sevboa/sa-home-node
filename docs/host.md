@@ -15,7 +15,8 @@
 Сеть и сведения о машине:
 
 - `enable_tcp_keepalive(sock)` — ставит TCP-опции на принятый или созданный сокет;
-- `system_uptime_s()` — время работы машины в секундах или `None` (нужна для роя).
+- `system_uptime_s()` — время работы машины в секундах или `None` (нужна для роя);
+- `ping_argv(ip)` — argv для одиночного ICMP-запроса (используется `wol.ping_host`).
 
 Процессы и сигналы:
 
@@ -37,11 +38,9 @@
   `None` на Windows) или `None`, если платформа не поддерживает; используется службами для запуска
   привилегированных команд без запроса пароля;
 - `package_install_argv(package)` — argv установки пакета или `None`, если менеджера нет;
-- `node_unit(config_path)` — описание юнита ноды: `NodeUnit(format, path, reload_argv)`.
+- `node_unit(config_path)` — описание юнита ноды: `NodeUnit(format, path, reload_argv, enable_argv=None, linger_argv=None)`.
 
-`NodeUnit` (`host/base.py`) — неизменяемая запись: `format` — `"systemd-user"` или `"winsw"`, `path` —
-файл юнита, `reload_argv` — команда перечитывания после правки файла или `None`. Объект возвращается всегда;
-существует ли файл, проверяет фиксап.
+`NodeUnit` (`host/base.py`) — неизменяемая запись с пятью полями: `format` (`"systemd-user"` или `"winsw"`), `path` (файл юнита), `reload_argv` (команда перечитывания после правки или `None`), `enable_argv` (команда включения и запуска службы или `None`), `linger_argv` (команда включения linger пользователя или `None`). Объект возвращается всегда; существует ли файл на диске, проверяет фиксап или мастер `init`.
 
 Константы `base.py`: `TCP_KEEPALIVE_IDLE_S = 20`, `TCP_KEEPALIVE_INTERVAL_S = 10`, `TCP_KEEPALIVE_COUNT = 3`,
 `TCP_USER_TIMEOUT_S = 30`, `WINDOWS_TCP_MAXRT = 5` — номер опции `TCP_MAXRT` из `mstcpip.h` (в модуле
@@ -77,8 +76,10 @@
 - `package_install_argv` — первый найденный в `PATH` из `apt`, `pacman`, `dnf`, `zypper`, `apk`, `brew`
   (таблица `PACKAGE_INSTALL_ARGV`: `apt-get install -y`, `pacman -S --noconfirm`, `dnf install -y`,
   `zypper --non-interactive install`, `apk add`, `brew install`), к его argv добавляется имя пакета; нет менеджера — `None`;
+- `ping_argv` — `["ping", "-c", "1", "-W", "1", ip]`;
 - `node_unit` — `NodeUnit("systemd-user", ~/.config/systemd/user/sa-home-node.service,
-  ["systemctl", "--user", "daemon-reload"])`.
+  ["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", "sa-home-node.service"],
+  ["loginctl", "enable-linger", <user>])`.
 
 ## `WindowsHost`
 
@@ -96,5 +97,6 @@
   или ненулевой код дают `(False, вывод)`;
 - `elevate_argv`, `elevate_noninteractive_argv` и `package_install_argv` — `None`: повышение прав и пакетный
   менеджер не поддержаны;
-- `node_unit` — `NodeUnit("winsw", <каталог config.toml>/service/sa-home-node.xml, None)`: WinSW читает xml при
-  старте службы, перезагрузки нет.
+- `ping_argv` — `["ping", "-n", "1", "-w", "1000", ip]`;
+- `node_unit` — `NodeUnit("winsw", <каталог config.toml>/service/sa-home-node.xml, None)` (`enable_argv` и
+  `linger_argv` — `None`): WinSW читает xml при старте службы, перезагрузки нет.

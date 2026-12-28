@@ -18,12 +18,14 @@
 | Модуль | Что внутри |
 |---|---|
 | `core.py` | `Fixup`, `FixupContext`, `FixupError`, `FixupReport`, `run_fixups` |
-| `needs.py` | предикаты `needed`: `assigned`, `power_controllable`, `wakeable`, `all_of` |
+| `needs.py` | предикаты `needed`: `assigned`, `power_controllable`, `wakeable`, `metrics_hub`, `all_of` |
 | `registry.py` | `CORE_FIXUPS`, `collect`, `select` |
 | `runner.py` | `fix_command` — общий путь для CLI и мастера |
 | `privileged.py` | привилегированные примитивы поверх `host.current()` |
 | `unit.py` | чистые функции над текстом юнита |
-| `node.py`, `autoupdate.py`, `power.py` | фиксапы ядра |
+| `node.py`, `autoupdate.py`, `power.py` | базовые фиксапы ноды, Windows-автообновления и питания |
+| `monitor.py`, `wol.py` | фиксапы монитора (`smartctl`, группа журнала) и Wake-on-LAN |
+| `metrics.py`, `metrics_vm.py`, `metrics_grafana_pkg.py`, `metrics_grafana_cfg.py`, `metrics_provision.py` | фиксапы хаба метрик: VictoriaMetrics, репозиторий/пакет/конфиг и провижининг Grafana |
 
 ## API
 
@@ -47,10 +49,11 @@
 - `assignments` — действующие назначения (конфиг вместе с `node-state.json`, то есть то, что реально запущено),
   разобранные `parse_valid`;
 - `traits` — `NodeTraits` по `[node].kind` с учётом `[node].power_controllable`;
-- `host` — `Host` ([host](host.md));
+- `host` — `Host` ([host.md](host.md));
+- `plugins` — `tuple[Plugin, ...] = ()` — загруженные плагины (встроенные и внешние);
 - `assigned(*services) -> bool`, `section(name, model)` (то же, что `config.section`).
 
-`FixupContext.build(config, host)` собирает контекст.
+`FixupContext.build(config, host, plugins=())` собирает контекст.
 
 ### Ошибки и отчёт
 
@@ -78,8 +81,8 @@
 ### `needs`
 
 Предикаты для `needed`: `assigned("svc", ...)` — назначена любая из служб, `power_controllable` и `wakeable` —
-по типу ноды, `all_of(...)` — все сразу. Предикаты по службам плагинов (`needs.assigned("svc")`) пишет сам
-плагин; ядро имён служб плагинов не знает.
+по типу ноды, `metrics_hub` — включён `[metrics].hub`, `all_of(...)` — все сразу. Предикаты по службам плагинов
+(`needs.assigned("svc")`) пишет сам плагин; ядро имён служб внешних плагинов не знает.
 
 ### Привилегированные примитивы (`privileged.py`)
 
@@ -105,12 +108,13 @@
 `collect(ctx, plugins)` строит список в таком порядке:
 
 1. фабрики ядра (`CORE_FIXUPS`) в порядке определения:
-   - `node_fixups` — `node-linger`, `node-unit-command`, `node-autoupdate-task` (только Windows);
-   - `autoupdate_fixups` — автообновление (Windows);
+   - `node_fixups` — `node-linger`, `node-unit-command`;
+   - `autoupdate_fixups` — `node-autoupdate-task` (только Windows);
    - `monitor_fixups` — фиксапы монитора (см. ниже);
    - `power_fixups` — `power-control-polkit`;
    - `wol_fixups` — `wol-enable` (Wake-on-LAN на проводном интерфейсе, Linux; `needed` — `needs.wakeable`);
-2. фабрики плагинов в порядке `[node].plugins` (`Plugin.fixups`, см. [plugins](plugins.md)); внутри плагина —
+2. фабрики плагинов (`Plugin.fixups`, см. [plugins.md](plugins.md)) в порядке загрузки `load_plugins`: сначала
+   встроенные плагины (`monitor`, `tasks`, `metrics`), затем внешние в порядке `[node].plugins`; внутри плагина —
    порядок, в котором фабрика вернула фиксапы;
 3. фильтр: платформа хоста входит в `platforms` и `needed(ctx)` истинен.
 
@@ -135,7 +139,7 @@
   переводы строк сохраняются байт в байт. Запись идёт от пользователя; на Windows `PermissionError` — «нужны права
   администратора». На Linux после записи вызывается `systemctl --user daemon-reload`. Ноду фиксап не
   перезапускает — это делает человек.
-- `node-autoupdate-task` (Windows) — скрипт автообновления рядом с `config.toml` и задача планировщика
+- `node-autoupdate-task` (Windows, фабрика `autoupdate_fixups`) — скрипт `<каталог config.toml>/service/sa-home-node-autoupdate.ps1` и задача планировщика
   `sa-home-node-autoupdate` (ежедневно, от SYSTEM), которые ставят пакет `sa-home-node`. `check`: скрипт равен
   отрисованному шаблону и задача зарегистрирована.
 - `monitor_fixups` (Linux; `needed` — назначен `monitor` и датчики дисков включены, или назначен `monitor` для
@@ -186,22 +190,9 @@
 равно» заставит `fix` затирать рабочее. Выбор вида — решение автора фиксапа; текст, который сверяется по
 равенству, нельзя менять без причины, иначе `fix` переустановит его на каждой машине.
 
-## Отличия от прототипа
-
-Фиксапы, id, заголовки, строки вывода и argv привилегированных вызовов совпадают с прототипом (`nodectl fix`);
-отличия намеренные:
-
-- `needed` считается по действующим назначениям (конфиг вместе с `node-state.json`), а не только по конфигу:
-  служба, назначенная командой `assign`, получает свои фиксапы;
-- `OSError` из `apply()` — сбой одного фиксапа, а не падение всего запуска;
-- `fix` работает на Windows: выполняются фиксапы, у которых `windows` в `platforms`;
-- флаги `--dry-run`, `--list`, `--only`;
-- новые фиксапы: `node-linger`, `node-unit-command`, `node-autoupdate-task`;
-- сбой фабрики плагина — ошибка сборки (код 2), ничего не применяется (прототип собирал жёсткий список).
-
 ## Почему так
 
-Находки, на которых держатся примитивы и фиксапы:
+Инженерные инварианты, на которых держатся примитивы и фиксапы:
 
 - **`find_executable` ищет в `sbin`.** Интерактивный `PATH` по SSH (в отличие от `PATH` юнита) не содержит
   `/usr/sbin`. Проверка на голом `shutil.which` не видела уже установленную утилиту, и фиксап вечно висел в

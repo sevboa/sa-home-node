@@ -37,13 +37,13 @@
 - `bot` — `object`, `str` или `None`; может быть объявлен строкой `"модуль:атрибут"` для ленивого импорта.
 - `ctl_commands` — кортеж `CtlCommand`; может быть объявлен строкой `"модуль:атрибут"` для ленивого импорта.
 
-Ленивые поля (`fixups`, `backup`, `scrape_jobs`, `dashboards`, `bot`, `ctl_commands`) могут быть объявлены
-строкой `"модуль:атрибут"`. При первом обращении к полю ядро импортирует модуль и берёт атрибут, затем
-кэширует результат. Это позволяет избежать тяжёлых импортов (aiogram, aiohttp, cryptography и др.) при
-загрузке плагина, если поле не используется.
+Ленивые поля (`LAZY_FIELDS`: `fixups`, `backup`, `scrape_jobs`, `dashboards`, `bot`, `ctl_commands`) могут быть
+объявлены строкой `"модуль:атрибут"`. При первом обращении к полю ядро импортирует модуль и берёт атрибут, затем
+кэширует результат. Это позволяет избежать загрузки тяжёлых зависимостей плагина, когда соответствующее поле не
+используется в текущем процессе.
 
-Плагин `monitor` встроен и всегда идёт первым, затем `tasks`; имена `monitor` или `tasks` в `[node].plugins` —
-ошибка «Повтор имени плагина».
+Встроенные плагины `monitor`, `tasks` и `metrics` всегда загружаются первыми в этом порядке; указание любого из них
+в `[node].plugins` вызывает `PluginError` («Повтор имени плагина»).
 
 ### `BackupSpec`
 
@@ -96,15 +96,16 @@
   иначе при загрузке плагина `PluginError`.
 - `assignable` (по умолчанию `True`) — служба предлагается в списке действия `assign`;
 - `external` — служба живёт вне ноды: супервизор её не запускает и не назначает, нода только держит линк на
-  `endpoint` и показывает её в состоянии с `"external": true`; поднимает её свой юнит командой
-  `sa-home-node service <имя> --plugin <плагин>` — `run_service` принимает `process` и `external` (до 1.7.10
-  только `process`, и юнит внешней службы падал «нет процессной службы», 2026-12-14);
+  `endpoint` и показывает её в состоянии с `"external": true`; поднимается собственным юнитом командой
+  `sa-home-node service <имя> --plugin <плагин>` (`run_service` принимает службы с `process=True` и `external=True`);
 - `singleton` — служба должна работать в рое ровно на одной ноде; `start_all` её не стартует, запуск решает
   аренда;
 - `instanced` — служба работает в нескольких экземплярах (`служба@инстанс`), настройки экземпляра — пакет в
   `instances/`; флаг описательный, ядро поведение по нему не меняет;
 - `satellites` — суффиксы сателлит-файлов экземпляра (например `(".extra",)`): файлы `<служба>.<инстанс><суффикс>.toml`
-  реплицируются вместе с экземпляром, но пишет их сама служба.
+  реплицируются вместе с экземпляром, но пишет их сама служба;
+- `auto` — `Callable[[NodeConfig], bool] | None` (по умолчанию `None`): предикат автозапуска службы без явного
+  указания в `[node].assignments` (`ServiceTable.auto_names`, например `metrics-hub` при `[metrics].hub = true`).
 
 ### Парковка служб
 
@@ -121,8 +122,9 @@
 - `data_dir` — `config.data_dir / <имя плагина>`;
 - `config` — валидированная секция конфига или `None`;
 - `content` — `ContentStore` ноды;
-- `swarm` — `SwarmApi` ноды или `None`: `node_id`, `emit` (событие в рой), `subscribe`,
-  `command(dst, action, args, service=…, timeout_s=…)`, `get_state(dst)`, `describe(dst)`;
+- `swarm` — `SwarmApi` ноды или `None`: `node_id`, `peers()` (список `SwarmPeer` из конфига и состояния),
+  `emit` (событие в рой), `subscribe`, `command(dst, action, args, service=…, timeout_s=…)`, `get_state(dst)`,
+  `describe(dst)`;
 - `instance` — имя экземпляра из назначения (пусто, если без инстанса);
 - `package_path` — путь пакета экземпляра в `instances/` рядом с конфигом (`None` без инстанса). Ядро только
   отдаёт путь, разбор пакета — дело службы. Конфиг службе неизменяем: чтобы применить новый пакет, ядро
@@ -138,13 +140,13 @@
 - `swarm_token` — токен роя из секции `[swarm]`, для клиентов протокола;
 - `state_file` — файл состояния ноды (`config.state_file`), для бэкапа службы через `backup.snapsync.build_backup`;
 - `assigned_services` — `frozenset[str]`: службы, назначенные на ноду на момент старта (конфиг `[node].assignments` и
-  `state.json`, та же `services.assignments.effective_assignments`, что у `FixupContext`); `ctx.assigned("vpn")` —
-  есть ли хоть одна из названных;
+  `node-state.json`, та же `services.assignments.effective_assignments`, что у `FixupContext`); метод
+  `ctx.assigned("monitor", ...)` проверяет наличие хотя бы одной из указанных служб;
 - `plugin_sections` — секции всех загруженных плагинов (`Plugin.sections`), разобранные их моделями: так служба
-  видит настройки, которые объявил другой плагин (оболочка бота отдаёт их плагинам как `BotContext.sections`);
+  видит настройки, которые объявил другой плагин в том же процессе;
 - `borrowed_sections` — сырые таблицы конфига ноды по именам из `Plugin.borrowed_sections` (нет секции — `{}`).
 
-### Заимствованные секции: `Plugin.borrowed_sections` (2026-12-21)
+### Заимствованные секции: `Plugin.borrowed_sections`
 
 Процесс службы грузит только плагин-владелец, поэтому `plugin_sections` в нём не содержит секций соседей.
 Плагину, которому нужно одно-два поля чужой секции, хватает `Plugin.borrowed_sections`: `make_context` кладёт
@@ -231,62 +233,46 @@ PLUGIN = Plugin(name="svc", fixups=svc_fixups)
 Привилегированные действия донастройки — только через примитивы `fixups/privileged.py`; `sudo` из кода службы
 и ноды напрямую не вызывают.
 
-### Своя БД плагина (`sa_home_node.db`)
+### Общие утилиты ядра для плагинов
 
-- `Database(path)` — SQLite через aiosqlite: `open(*, synchronous=None, quick_check=False)` (WAL, внешние ключи, `busy_timeout` 5 с; опционально задаёт `PRAGMA synchronous` и проверяет `PRAGMA quick_check` до переключения в WAL), `close()`,
-  `conn`, `transaction()`, `fetch_one`, `fetch_all`. Схему плагин применяет сам (`conn.executescript`).
-- `add_column_if_missing(db, table, column, decl)` — миграция «добавить столбец», `True`, если добавлен.
-
-### Готовность службы (`sa_home_node.services.readiness`)
-
-`ReadyMixin` ставится первым в базы класса обработчика службы (`class Owned(ReadyMixin, Service)`). Он создаёт
-`ready: asyncio.Event`, даёт `wait_ready()` и оборачивает `run_command`: команда ждёт `ready`, затем идёт в
-`super().run_command`. Функция `run` службы вызывает `handler.ready.set()` один раз, когда БД открыта и схема
-применена.
-
-### Время (`sa_home_node.time`)
-
-`utc_now()` → `datetime` в UTC с таймзоной — единая точка текущего времени для ядра и плагинов.
-
-### Внешние команды из службы (`sa_home_node.process`)
-
-- `run(argv, *, timeout, input, stdout, stderr, env, cwd)` → `ProcResult(returncode, stdout, stderr)`
-  (`stdout_text`, `stderr_text` — текст, второй без пробелов по краям). Тайм-аут, отмена и любое исключение
-  убивают процесс и пробрасываются дальше.
-- `run_privileged(argv, *, needs_privilege_text, timeout)` → stdout: программа ищется в `PATH`, команда идёт
-  через `host.current().elevate_noninteractive_argv` (`sudo -n`). Повышение не поддержано или sudo просит
-  пароль / отказал в правах (`requirements.looks_like_sudo_denied`) — `ProtoError(ERR_NEEDS_PRIVILEGE,
-  needs_privilege_text)`, в тексте подсказка, какой фиксап выдаёт право; иной ненулевой код —
-  `ProtoError(ERR_INTERNAL, "<программа> <аргументы> завершился ошибкой: <stderr>")`.
-- Право на команду выдаёт фиксап плагина (sudoers-фрагмент); служба только пользуется им.
+- **SQLite WAL (`sa_home_node.db`)**: `Database(path)` поверх `aiosqlite` — `open(*, synchronous=None, quick_check=False)` (включает WAL, `foreign_keys=ON`, `busy_timeout=5000`, опционально проверяет `PRAGMA quick_check` и выставляет `PRAGMA synchronous`), `close()`, `conn`, `transaction()`, `fetch_one`, `fetch_all`, а также `add_column_if_missing(db, table, column, decl)` для аддитивных миграций.
+- **Атомарная запись файлов (`sa_home_node.files`)**: `atomic_write_bytes(path, data, mode=None)` и `atomic_write_text(path, text, mode=None)` — запись во временный файл в целевом каталоге, `os.fsync`, `os.chmod`, `os.replace` и `fsync` родительского каталога.
+- **Готовность службы (`sa_home_node.services.readiness`)**: `ReadyMixin` ставится первым в базовые классы обработчика (`class Owned(ReadyMixin, Service)`), создаёт `ready: asyncio.Event`, даёт `wait_ready()` и задерживает `run_command` до `handler.ready.set()`.
+- **Время (`sa_home_node.time`)**: `utc_now()` → `datetime` в UTC с таймзоной.
+- **Внешние и привилегированные команды (`sa_home_node.process`)**:
+  - `run(argv, *, timeout, input, stdout, stderr, env, cwd)` → `ProcResult(returncode, stdout, stderr)` (`stdout_text`, `stderr_text`); при таймауте, отмене или ошибке процесс принудительно завершается;
+  - `run_privileged(argv, *, needs_privilege_text, timeout)` → stdout через `host.current().elevate_noninteractive_argv` (`sudo -n`); при отсутствии прав или запросе пароля (`requirements.looks_like_sudo_denied`) поднимает `ProtoError(ERR_NEEDS_PRIVILEGE, needs_privilege_text)`, при ином ненулевом коде — `ProtoError(ERR_INTERNAL, ...)`.
+- **Экспорт метрик (`sa_home_node.promexport`)**: `MetricsEndpoint`, `overlay_address()`, `gauge_family`, `sample`, `format_labels` — общий HTTP-экспортёр формата Prometheus text (`text/plain; version=0.0.4`) на оверлейном адресе ноды.
+- **Диагностика системных зависимостей (`sa_home_node.requirements`)**: `Requirement`, `RequirementStatus`, `RequirementRegistry` (`requirements_registry`), `looks_like_permission_error`, `looks_like_sudo_denied` — структурированная проверка наличия бинарников, платформы и прав для выдачи в `get_state`.
+- **Опциональный модуль сжатия истории (`sa_home_node.openwebui`)**: `OpenWebUIConfig`, `ChatMessage`, `compact_history`, `HistoryCompactionHook`, `history_compaction_hook` и объект `PLUGIN` (не входит в обязательный набор встроенных плагинов; импортируется напрямую потребителями для сжатия длинной истории диалога по бюджету токенов).
 
 ## Загрузка
 
-- `available()` — точки входа группы `ENTRY_POINT_GROUP` через
+- `available()` — точки входа группы `ENTRY_POINT_GROUP` (`sa_home_node.plugins`) через
   `importlib.metadata.entry_points(group=...)`; ключ — имя точки входа.
-- `load_plugins(names, only=None)` — встроенные плагины всегда идут первыми: `monitor`, затем `tasks`; далее плагины
-  в порядке `names` (имена `monitor` или `tasks` в `names` — повтор, `PluginError`); `available()` вызывается
-  один раз. При заданном `only` возвращает только плагин с этим именем (встроенные плагины отфильтровываются).
-  Если плагин не найден среди точек входа, ядро пробует импортировать `sa_home_node.<name>`.
+- `load_plugins(names, *, only=None)` — сначала всегда собирает три встроенных плагина в фиксированном порядке:
+  `monitor`, `tasks`, `metrics`; далее загружает внешние плагины в порядке `names` исключительно через entry points
+  `sa_home_node.plugins` (никакого fallback-импорта `sa_home_node.<name>` нет). Передача `monitor`, `tasks` или
+  `metrics` в `names` даёт `PluginError` («Повтор имени плагина»). При заданном `only` из итогового списка
+  оставляется только плагин с указанным именем (как встроенный, так и внешний).
 
 Ошибки `PluginError` (наследник `RuntimeError`, текст на русском) при:
 
-- неизвестных именах — одна ошибка со списком всех неизвестных и списком
-  установленных плагинов;
-- повторе имени в `names`;
+- неизвестных именах — одна ошибка со списком всех неизвестных и списком установленных плагинов;
+- повторе имени в `names` или совпадении со встроенным плагином;
 - точке входа, вернувшей не `Plugin`;
-- имени плагина, не совпавшем с именем точки входа.
+- имени плагина, не совпавшем с именем точки входа;
+- конфликте имён `ctl_commands` со встроенными командами `ctl` или между плагинами (при `only is None`);
+- ссылке `ServiceSpec.section` на секцию, не объявленную в `Plugin.sections`.
 
 ## Контекст
 
-`make_context(plugin, config, content, swarm=None)`:
+`make_context(plugin, config, content, swarm=None, plugins=())`:
 
-- если у плагина есть `config_model` — `config.section(plugin.name, model)`,
-  иначе `config = None`;
-- `content.require(plugin.content_keys, plugin.content_templates)` — ключи и поля шаблонов, все ошибки одной
-  `ContentError`;
+- если у плагина есть `config_model` — `config.section(plugin.name, model)`, иначе `config = None`;
+- `content.require(plugin.content_keys, plugin.content_templates)` — проверка ключей и полей шаблонов, все ошибки одной `ContentError`;
 - `ConfigError` и `ContentError` пробрасываются как есть;
-- `swarm` — передаётся в `ServiceContext.swarm` как есть.
+- `swarm` и `plugins` передаются в `ServiceContext.swarm` и `ServiceContext.plugins` (также заполняются `sections`, `plugin_sections`, `borrowed_sections`, `assigned_services`, `node_socket`, `swarm_token`, `state_file`).
 
 ## Объявление точки входа в pyproject.toml плагина
 
@@ -299,10 +285,10 @@ example = "my_pkg.plugin:PLUGIN"
 проверяются: наличие имени среди точек входа, отсутствие повторов,
 тип результата `load()` и совпадение `plugin.name` с именем точки входа.
 
-## Сборка колеса плагина (`sa_home_node.lifecycle.build`, 2026-12-03)
+## Сборка колеса плагина (`sa_home_node.lifecycle.build`)
 
 `sa-home-node plugins build КЛОН ТЕГ [--out КАТАЛОГ]` собирает колесо
-приватного плагина из клона репозитория на теге (функция `build_wheels`
+плагина из git-клона репозитория на теге (функция `build_wheels`
 в `lifecycle/build.py`, она же доступна как `sa_home_node.wheels`):
 
 - `git checkout --detach ТЕГ` в клоне (таймаут 30 с), чтение
@@ -320,7 +306,7 @@ example = "my_pkg.plugin:PLUGIN"
 Коды выхода: 0 — построено или уже есть; 2 — сбой `git checkout`,
 сборки или не один файл колеса после сборки.
 
-## Репликация колёс плагинов (`lifecycle/dist.py`, 2026-12-07)
+## Репликация колёс плагинов (`lifecycle/dist.py`)
 
 Ноды забирают недостающие колёса плагинов от раздатчика (`[plugins_dist] source = true`) и устанавливают
 их в окружение ядра. Секция `[plugins_dist]` в конфиге:
@@ -367,9 +353,11 @@ example = "my_pkg.plugin:PLUGIN"
   ServiceSpec("echo", echo, handler=EchoHandler, process=True,
   endpoint=lambda config: config.socket),),
   content_keys=("example.greeting",),
-  node_actions=(NodeAction(ActionSpec(...), example_ping),))` — требует ключ
+  node_actions=(NodeAction(ActionSpec(...), example_ping),),
+  ctl_commands="sa_home_node.example:EXAMPLE_CTL_COMMANDS")` — требует ключ
   контента `example.greeting` из `content/example.toml`, объявляет действие
-  `example_ping` (необязательный параметр `text`) в службе `node`.
+  `example_ping` (необязательный параметр `text`) в службе `node` и ленивую
+  команду консоли `example_ping`.
 
 Фрагмент кода плагина с роем:
 
@@ -392,34 +380,27 @@ async def hello(ctx: ServiceContext) -> None:
 
 Поле `Plugin.bot` — `object | str | None`: ссылка на спецификацию бота для отдельного плагина-бота (вне ядра). Ядро не содержит встроенного бота; плагин `bot` подключается как внешний через точку входа `sa_home_node.plugins`.
 
-## Команды консоли (2026-12-07)
+## Команды консоли (`Plugin.ctl_commands`)
 
-### Пример: команда `example_ping` в example-плагине (2026-12-07)
-
-Example-плагин объявляет команду консоли `example_ping` через `Plugin.ctl_commands`. Команда вызывает
-действие `example_ping` службы `node` через `CtlContext.call` и печатает результат в формате JSON.
-Это минимальный пример того, как плагин добавляет собственную команду в `nodectl`.
-
-## Процесс службы грузит только своего плагина
-
-Супервизор запускает процессную службу с `--plugin=<имя плагина-владельца>`, и `run_service` вызывает
-`load_plugins(..., only=<имя>)`: в процессе оказывается только этот плагин, без встроенных и без соседей.
-Вместе с ленивыми полями это не даёт службе тянуть чужие тяжёлые импорты (например, aiogram для бота).
-
-Исключение — плагины из `PLUGINS_SEEING_ALL_PLUGINS` (`bot`): оболочке бота нужны `bot`-спеки всех плагинов
-ноды (команды, роутеры, меню), поэтому `plugins_visible_to("bot")` даёт `None` и `run_service` грузит весь список. Без этого (1.6.0–1.7.8)
-бот не видел команд плагинов: /vpn не было в меню и команда оставалась без ответа (2026-12-14).
-
-Example-плагин объявляет `ctl_commands` строкой `"sa_home_node.example:EXAMPLE_CTL_COMMANDS"` как пример
-ленивого объявления.
-
-## Команды консоли (2026-12-05)
-
-- `Plugin.ctl_commands` — кортеж `CtlCommand` (команда консоли плагина): `name` — имя команды, `help` —
-  описание для справки, `run(ctx, args) -> int` — исполнение, `add_arguments` — опциональная фабрика
-  аргументов подпарсера.
+- `Plugin.ctl_commands` — кортеж `CtlCommand` (либо ленивая ссылка `"модуль:атрибут"`): `name` — имя команды,
+  `help` — описание для справки, `run(ctx, args) -> int` — асинхронное исполнение, `add_arguments` — опциональная
+  фабрика аргументов подпарсера.
 - `CtlContext` — контекст команды: `config` (`NodeConfig`), `endpoint` ноды, `token` роя и
-  `call(service, action, args)` — вызов действия службы роя через ноду (клиент протокола создаётся
-  на вызов и закрывается).
-- Повтор имени команды между плагинами или совпадение со встроенной командой ctl — `PluginError` при
-  загрузке (`load_plugins`); справка и исполнение — см. [ctl](ctl.md).
+  `call(service, action, args)` — вызов действия службы роя через ноду (клиент протокола создаётся на вызов и
+  закрывается).
+- Повтор имени команды между плагинами или совпадение со встроенной командой `ctl` вызывает `PluginError` при
+  загрузке (`load_plugins`); справка и исполнение описаны в [ctl.md](ctl.md).
+- В эталонном плагине `example` команда `example_ping` объявлена ленивой ссылкой
+  `ctl_commands="sa_home_node.example:EXAMPLE_CTL_COMMANDS"`, вызывает действие `example_ping` службы `node` через
+  `CtlContext.call` и печатает результат в формате JSON.
+
+## Изоляция процессных служб (`--plugin=<имя>`)
+
+Супервизор запускает процессную службу с аргументом `--plugin=<имя плагина-владельца>`, и `run_service` передаёт в
+`load_plugins` фильтр `only=plugins_visible_to(plugin)`. Для обычных плагинов `plugins_visible_to` возвращает имя
+плагина-владельца, поэтому в процессе службы загружается только этот плагин (без остальных встроенных и внешних
+плагинов). В сочетании с ленивыми полями `LAZY_FIELDS` это изолирует процесс службы от чужих зависимостей.
+
+Исключение — плагины из `PLUGINS_SEEING_ALL_PLUGINS` (`frozenset({"bot"})`): плагину-оболочке бота требуются
+`bot`-спеки всех подключённых плагинов ноды, поэтому `plugins_visible_to("bot")` возвращает `None` и `run_service`
+загружает полный список плагинов.

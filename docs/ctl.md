@@ -10,7 +10,7 @@
 Глобальные флаги (добавляются в `build_parser` до подпарсеров):
 
 - `--config`, `-c PATH` — путь к `config.toml` (нужен для токена роя и сокета по умолчанию).
-- `--socket`, `-s ENDPOINT` — endpoint своей ноды: путь к Unix-сокету (`/run/.../node.sock`) или `tcp://host:port`. Если не задан — берётся из `config.toml` (`[node].socket`).
+- `--socket`, `-s ENDPOINT` — endpoint своей ноды: путь к Unix-сокету (`/run/.../node.sock`) или `tcp://host:port`. Если не задан — берётся `[node].socket` из `config.toml`; относительный путь Unix-сокета в `ctl/cli.py` разрешается относительно каталога `config.toml` (`resolve_endpoint(cfg.node.socket, cfg.path.parent)`).
 - `--node`, `-n ID` — id удалённой ноды роя: запрос пойдёт через свою ноду (маршрутизация роем).
 
 Коды возврата:
@@ -35,7 +35,7 @@
 | `poweroff` | — | Выключить машину ноды. |
 | `reboot` | — | Перезагрузить машину ноды. |
 | `suspend` | — | Усыпить машину ноды. |
-| `events [--type TYPE] [--session SESSION] [--level LEVEL]` | `--type` — фильтр по типу события; `--session` — фильтр по сессии; `--level` — фильтр по уровню (`low`/`high`) | Живой хвост событий ноды (Ctrl+C — выход). Печатает приветствие, потом строки `HH:MM:SS event key=val...`. Фильтры комбинируются (AND). `--level low` скрывает события с `level=low`, `--level high` показывает все. События без `level` проходят любой фильтр. |
+| `events [--type TYPE] [--session SESSION] [--level LEVEL]` | `--type` — фильтр по типу события; `--session` — фильтр по сессии; `--level` — фильтр по уровню (`low`/`high`) | Живой хвост событий ноды (Ctrl+C — выход). Печатает приветствие, потом строки `HH:MM:SS event key=val...`. Фильтры комбинируются (AND). `--level low` показывает **только** события с `data.level == "low"` (скрывая события без `level` и с `level="high"`); `--level high` (или без `--level`) показывает все события. |
 | `call SERVICE ACTION [KEY=VAL...] [--timeout SEC]` | `service` — имя службы; `action` — id действия (см. `describe`); `args` — `ключ=значение` (true/false/числа распознаются автоматически); `--timeout` — сек. ждать ответа | Вызвать любое умение любой службы роя. Результат — JSON. |
 | `describe SERVICE` | `service` — имя службы | Какие умения объявляет служба и с какими параметрами. Вывод: таблица `action title (params)`. |
 | `check_update` | — | Сверить работающую/установленную/доступную версии. |
@@ -55,9 +55,9 @@ sa-home-node ctl --socket tcp://10.0.0.1:8710 --config /etc/sa-home-node.toml st
 
 # Управление службами
 sa-home-node ctl start monitor
-sa-home-node ctl restart apps
-sa-home-node ctl assign backup
-sa-home-node ctl unassign monitor
+sa-home-node ctl restart tasks
+sa-home-node ctl assign monitor
+sa-home-node ctl unassign tasks
 
 # Рой
 sa-home-node ctl join tcp://192.168.1.5:8710
@@ -92,12 +92,7 @@ sa-home-node ctl update
 
 ## `nodectl` — синоним `sa-home-node ctl`
 
-2026-11-30. Отдельный консольный скрипт `nodectl` (`sa_home_node.ctl.nodectl:main`,
-псевдоним `sa-home-node ctl`) добавлен для нод, которым не нужен полный CLI ядра:
-`main(argv)` строит тот же парсер через `build_parser("nodectl")` (те же флаги и
-подкоманды, `-n/--node` до подкоманды работает) и запускает `run` из
-`sa_home_node.ctl.run`, как ctl-ветка `sa_home_node.cli`. Корутина `run`
-ждётся через `asyncio.run`.
+Отдельный консольный скрипт `nodectl` (`sa_home_node.ctl.nodectl:main`, псевдоним `sa-home-node ctl`) предназначен для управления нодой без вызова полного CLI ядра: `main(argv)` строит тот же парсер через `build_parser("nodectl")` (те же флаги и подкоманды, `-n/--node` до подкоманды поддерживается) и запускает корутину `run` из `sa_home_node.ctl.run` через `asyncio.run`.
 
 ## `sa-home-node init` — мастер инициализации
 
@@ -171,20 +166,16 @@ sa-home-node init --no-unit --no-start --config ./config.toml
 sa-home-node init --force
 ```
 
-### Команды плагинов (2026-12-05)
+### Команды плагинов
 
-Плагины объявляют команды консоли через `Plugin.ctl_commands` (`CtlCommand`: `name`, `help`, `run`,
-опциональный `add_arguments`); см. [plugins](plugins.md). Точки входа плагинов загружаются при разборе
-аргументов (`plugin_commands()` в `build_parser`) и в справке: имена команд плагинов собираются в отдельную
-группу «Команды плагинов» (группа не печатается, если команд нет), а при исполнении вызывается только `run`
-совпавшей команды (`run()` в `sa_home_node.ctl.run`), остальные не трогаются. Повтор имени команды плагина
-или совпадение со встроенной командой — `PluginError` при загрузке плагинов; список встроенных имён —
-`builtin_names()` (`sa_home_node.ctl.cli`).
+Плагины объявляют команды консоли через `Plugin.ctl_commands` (`CtlCommand`: `name`, `help`, `run`, опциональный `add_arguments`); см. [plugins.md](plugins.md). Точки входа плагинов загружаются при разборе аргументов (`plugin_commands()` в `build_parser`) и попадают в отдельную группу справки «Команды плагинов» (группа не печатается, если команд нет). При исполнении вызывается только `run` совпавшей команды (`run()` в `sa_home_node.ctl.run`). Повтор имени команды плагина или совпадение со встроенной командой вызывает `PluginError` при загрузке; список встроенных имён — `builtin_names()` (`sa_home_node.ctl.cli`).
 
-### Фильтрация событий (2026-12-08)
+### Фильтрация событий
 
-Команда `events` получила флаги `--type`, `--session` и `--level` для фильтрации событий. Функция
-`event_matches` (`sa_home_node.ctl.cli`) проверяет соответствие события фильтрам: все заданные фильтры
-комбинируются логически (AND). Фильтр `--level low` скрывает события с `level=low` в данных, `--level high`
-показывает все события. События без поля `level` проходят любой фильтр уровня. При выводе в трубу (не TTY)
-stdout переводится в построчную буферизацию для немедленного отображения событий.
+Команда `events` поддерживает флаги `--type`, `--session` и `--level` (`low`/`high`). Функция `event_matches` (`sa_home_node.ctl.cli`) объединяет заданные фильтры по логическому И (AND):
+- `--type` требует точного совпадения `payload["event"]`;
+- `--session` требует точного совпадения `data["session"]`;
+- `--level low` пропускает **только** события с `data.get("level") == "low"` (события без поля `level` или с `level="high"` отфильтровываются);
+- `--level high` (либо отсутствие `--level`) пропускает все события.
+
+При выводе в канал (не TTY) `stdout` переводится в построчную буферизацию для немедленного отображения событий.

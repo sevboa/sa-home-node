@@ -10,12 +10,17 @@ CPU/GPU/дисков, SMART-снимки, host-метрики ноды и ист
   (`SensorSource`). Отсутствие программы или прав объясняется через `requirements_registry` в `get_state`, а не
   строкой в логе каждого скана.
 - `SensorProvider` (`providers.py`) — точка расширения платформы: `platform`, `read_cpu`, `read_disks`,
-  `read_disk_summaries`, `problem`. Поставщики приходят из `Plugin.sensor_providers`; `SensorSource` выбирает
-  поставщика по `host.current().name`. Для Linux и прочих платформ с поставщиком совпадения нет — работают
-  встроенные чтения (`/sys/class/hwmon` с fallback на `psutil`/`sensors -j`, `smartctl`, `nvidia-smi`, `/proc`).
+  `read_disk_summaries`, `problem`. Поставщики объявляются в `Plugin.sensor_providers` и собираются в `monitor/run.py`
+  из `ctx.plugins`, после чего `SensorSource` выбирает поставщика по `host.current().name`. Учитывайте изоляцию
+  процессных служб: супервизор запускает `monitor` с флагом `--plugin=monitor`, при этом `plugins_visible_to("monitor")`
+  ограничивает `load_plugins` только плагином `monitor` (см. [plugins.md](plugins.md)); внешние `SensorProvider` видны
+  в `ctx.plugins`, только когда `run_service` запущен без `--plugin` или поставщик собран в окружении с видимыми плагинами.
+  Для Linux и прочих платформ без совпадения поставщика работают встроенные чтения (`/sys/class/hwmon` с fallback на
+  `psutil`/`sensors -j`, `smartctl`, `nvidia-smi`, `/proc`).
 - Нормализация CPU (`sensors/cpu.py`): каждый физический процессор (сокет) отдаётся отдельным показанием
   `cpu:<socket>` (`cpu:0`, `cpu:1`, …) с максимальной температурой сокета; не-CPU чипы (`nvme`, `drivetemp`,
-  `iwlwifi`, `amdgpu`, `nouveau`) исключаются, а `acpitz` используется только если нет выделенного CPU-датчика.
+  `iwlwifi`, `nouveau`, `amdgpu`, `radeon`, `jc42`, `spd5118`) исключаются, а `acpitz` используется только если нет
+  выделенного CPU-датчика.
 - Windows: ни psutil, ни WMI температур не дают, а в ядре поставщика нет. Без плагина-поставщика CPU и диски на
   Windows пусты (окно без поставщика), история отключений и SMART-снимки там тоже не снимаются; host-метрики
   читаются из `/proc`, то есть только на Linux.
@@ -26,7 +31,7 @@ CPU/GPU/дисков, SMART-снимки, host-метрики ноды и ист
 | `plugin.py` | `PLUGIN`: секции `sensors`, `schedule`, `metrics`, служба `monitor` |
 | `run.py` | `make_handler`, `run_monitor`: расписание, очередь, воркер, экспорт; чистый останов |
 | `service.py` | `MonitorService`: `describe`, `get_state`, `run_command` |
-| `config.py` | `MonitorConfig`, `SensorsConfig`, `ScheduleConfig`, `MetricsConfig`, `apply_node_kind` |
+| `config.py` | `MonitorConfig`, `SensorsConfig`, `ScheduleConfig`, `apply_node_kind` (`MetricsConfig` — в `sa_home_node.metrics.config`) |
 | `cron.py` | `CronScheduler`, `parse_cron`, `next_fire` |
 | `jobbase.py` | `DedupQueue`, `JobWorker`, `JobContext`, `JobResult`, `EventDispatcher` |
 | `scan.py` | `SensorScanJob`: температуры, политики, события перегрева |

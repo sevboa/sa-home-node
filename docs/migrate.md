@@ -1,148 +1,73 @@
-# Модуль migrate (`sa_home_node.migrate`)
+# Миграция и стенд (`sa_home_node.migrate`, `migrate_data`, `migrate_stand`)
 
-Помощь при переезде ноды с прототипа (`sa-home-bot`) на ядро.
+Набор инструментов для проверки конфигурации, генерации пользовательского systemd-юнита, создания и верификации онлайн-снапшотов данных SQLite и разворачивания изолированного тестового стенда.
 
-## `check(raw: dict, plugins: Sequence[Plugin]) -> CheckReport`
+## Проверка конфига (`migrate.py:check`)
 
-`CheckReport` — frozen dataclass:
+`check(raw: dict, plugins: Sequence[Plugin]) -> CheckReport` сверяет сырой словарь TOML-конфига с моделями ядра и переданных плагинов. `CheckReport` — неизменяемая структура:
 
-- `assignments` — список `(служба, плагин | None)`: каждое имя из `[node].assignments`
-  (суффикс `@…` отбрасывается при поиске) сопоставляется со `ServiceSpec.name` плагинов;
-  `None` — плагин не найден.
-- `sections` — список `(секция, плагин | None)` для всех секций конфига, кроме секций ядра
-  (`[node]`, `[swarm]`, `[backup]`); `None` — секция не известна ядру.
-- `unknown_keys` — имена ключей (без значений, секреты не выводятся), которые ядро не знает:
-  `[node]` сверяется с `NodeSection`, `[swarm]` — с `SwarmSection`, `[backup]` — с `BackupConfig`, секция плагина — с её
-  `config_model`; у неизвестной секции все ключи считаются потерянными. Вложенные
-  pydantic-модели обходятся рекурсивно (`секция.ключ`, `секция.ключ[i].подключ`).
-- `add_to_node` — ключи `[node]`, которые надо добавить (`plugins`, `content_dir`).
+- `assignments` — список `(служба, плагин | None)`: каждое имя из `[node].assignments` (суффикс `@…` отбрасывается при поиске) сопоставляется со `ServiceSpec.name` плагинов; `None`, если плагин не найден;
+- `sections` — список `(секция, плагин | None)` для всех секций конфига, кроме `CORE_SECTIONS = ("node", "swarm", "backup")` (`NodeSection`, `SwarmSection`, `BackupConfig`);
+- `unknown_keys` — имена неизвестных ключей без значений (секреты в вывод не попадают): секции сверяются со своими pydantic-моделями рекурсивно (`секция.ключ`, `секция.ключ[i].подключ`), а у неизвестной секции все ключи попадают в список потерь;
+- `add_to_node` — отсутствующие в `[node]` ключи из `NODE_ADD_KEYS = ("plugins", "content_dir")`.
 
-Известные секции — секции ядра (`CORE_SECTIONS`) и секции переданных плагинов (`Plugin.sections` и
-`config_model`, имя секции = имя плагина); список секций в коде не держится. Свойство
-`clean` — потерь нет (нет неизвестных ключей, каждая секция и назначение нашли плагин).
+Свойство `clean` истинно, только когда `unknown_keys` пуст и все секции и назначения нашли владельца среди плагинов.
 
-## `unit(config_path: Path, write: bool, executable: str) -> str`
+CLI: `sa-home-node migrate check --config ПУТЬ` (`cli.run_migrate_check`) загружает встроенные плагины ядра и установленные entry points из `available()`; коды выхода: `0` — `report.clean`, `1` — есть потери, `2` — файл конфига не найден.
 
-Печатает systemd-юнит пользователя (`~/.config/systemd/user/sa-home-node.service`,
-имя как у прототипа). Юнит равняется на юнит прототипа:
-без изменений остаются Description/After, Type, Restart/RestartSec, тайм-ауты
-(TimeoutStartSec=300, TimeoutStopSec=150), KillSignal, ExecStartPre-гейт DNS
-и WantedBy. Под ядро меняются:
+## Генерация юнита (`migrate.py:unit`)
 
-- `ExecStart` — `<executable> run --config <config>`; `executable` передаёт CLI
-  (`str(Path(sys.argv[0]).resolve())`, как в `init`).
-- `WorkingDirectory` — из установленного юнита, если там есть такая строка,
-  иначе каталог конфига.
-- `Environment=PATH` — `~/.local/bin` первым, дальше как в прототипе.
+`unit(config_path: Path, write: bool, executable: str) -> str` формирует systemd-юнит пользователя (`~/.config/systemd/user/sa-home-node.service`) со следующими параметрами:
 
-При `write=True` юнит записывается в `~/.config/systemd/user/sa-home-node.service`
-(каталог создаётся), существующий файл сохраняется рядом как `.bak-<дата>-<имя>`
-(дата — текущая, в самом юните даты нет). Конфиг не трогается; при `write=False`
-диск не меняется. Секретов в юните нет.
+- `[Unit]`: `Description=sa-home-node (нода: супервизор monitor)`, `After=network.target`;
+- `[Service]`: `Type=simple`, `WorkingDirectory` (из уже установленного юнита, если там есть такая строка, иначе каталог `config_path`), `ExecStart=<executable> run --config <config_path>`, `Restart=on-failure`, `RestartSec=5`, `TimeoutStartSec=300`, `KillSignal=SIGTERM`, `TimeoutStopSec=150`, `Environment=PATH=~/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`;
+- `[Install]`: `WantedBy=default.target`.
 
-## CLI
+При `write=True` файл записывается в `~/.config/systemd/user/sa-home-node.service` (каталог создаётся автоматически); если юнит уже существует, его копия сохраняется рядом под именем `.bak-<дата>-sa-home-node.service`. Конфиг не изменяется. При `write=False` диск не модифицируется.
 
-`sa-home-node migrate check --config ПУТЬ` (`cli.run_migrate_check`) читает TOML, зовёт
-`check` со встроенными плагинами ядра и установленными из `available()` и печатает поля отчёта; код 0 только при
-`report.clean`, иначе 1; файл не найден — 2.
+CLI: `sa-home-node migrate unit --config ПУТЬ [--write]` (`cli.run_migrate_unit`), код выхода `0`.
 
-`sa-home-node migrate unit --config ПУТЬ [--write]` (`cli.run_migrate_unit`) печатает
-юнит из `unit`; с `--write` — записывает его в `~/.config/systemd/user/sa-home-node.service`
-с `.bak`-копией старого файла. Код 0.
+## Онлайн-снапшот данных (`migrate_data.py:collect_snapshot`)
 
-## Снапшот данных (`sa_home_node.migrate_data`, 2026-12-02)
+`collect_snapshot(config_path: Path, out_dir: Path, work_dir: Path | None = None) -> dict` снимает консистентную онлайн-копию данных работающей ноды в каталог `out_dir`:
 
-`collect_snapshot(config_path, out_dir) -> dict` — онлайн-копия данных ноды в каталог
-`out_dir` для переезда:
+- Базовый каталог для относительных `data_dir` и `state_path` — `work_dir`, если передан, иначе `config_path.parent`. При отсутствии `[node].data_dir` используется `data`, при отсутствии `[node].state_path` — `./data/node-state.json`.
+- Каждый файл `*.sqlite` в каталоге данных копируется средствами SQLite (`sqlite3.Connection.backup`), чтобы живой WAL-журнал корректно попал в копию. Для каждой копии выполняются `PRAGMA integrity_check`, выгрузка схемы из `sqlite_master` (`name`, `sql`), подсчёт строк по таблицам и расчёт `sha256`.
+- В `out_dir` копируются `config.toml` (как есть), каталог `instances/` (если существует), все `*.json` из `data_dir` и вложенных подкаталогов (кроме каталогов `media` и `away-media`) по тем же относительным путям, а также файл состояния ноды.
+- Файлы с маркером `.bak-` в имени и каталоги `media`/`away-media` не копируются, а перечисляются в `manifest.json` в списке `excluded` с размерами (`{path, size}`).
+- Записывается `manifest.json` со структурой `{"databases": {имя: {integrity_check, tables, schema, sha256}}, "excluded": [{path, size}]}`. Секреты конфига в манифест и консольный вывод не попадают.
 
-- каждый `*.sqlite` из каталога данных (`[node].data_dir`, относительно каталога конфига)
-  копируется средствами SQLite через backup API (живой WAL попадает в копию, `cp` не годится);
-- копия проверяется `PRAGMA integrity_check`, по каждой таблице считается число строк,
-  считается sha256 файла копии, из `sqlite_master` сохраняется схема (`name`, `sql` таблиц);
-- в `out` копируются `config.toml`, каталог `instances/`, `*.json` из каталога данных
-  и файл состояния ноды (`[node].state_path`);
-- `*.bak-*` и каталоги `media` не копируются, но перечисляются в манифесте с размерами
-  (у каталога — сумма размеров файлов внутри);
-- пишется `manifest.json`: `{"databases": {имя: {integrity_check, tables, schema, sha256}},
-  "excluded": [{path, size}]}`; секреты конфига в манифест и вывод не попадают.
+При отсутствии файла конфига или каталога данных поднимается `SnapshotError`.
 
-2026-12-03. Снапшот снимает данные и с ноды прототипа: если в `[node]` нет `data_dir`, каталог данных —
-`data` рядом с конфигом; `*.json` копируются и из вложенных каталогов, по тем же относительным путям;
-каталог `away-media/` (как и `media/`) не копируется, а перечисляется в `excluded` с суммарным размером;
-конфиг копируется в снапшот как есть, секреты остаются только в копии `config.toml`.
+CLI: `sa-home-node migrate snapshot --config ПУТЬ --out КАТАЛОГ [--work-dir DIR]` (`cli.run_migrate_snapshot`) печатает сводку по БД и исключённым файлам; коды выхода: `0` — успех, `1` — `SnapshotError` (включая отсутствие конфига или каталога данных).
 
-2026-12-07. Прототип считает относительные пути от рабочего каталога службы (`WorkingDirectory` юнита),
-а конфиг держит отдельно (`~/.config/sa-home-bot`). Поэтому у `collect_snapshot` и `verify_manifest` есть
-`work_dir` (в CLI `--work-dir`): от него считаются `data_dir` и `state_path`; по умолчанию — каталог конфига.
-Нет `[node].state_path` — берётся умолчание прототипа `./data/node-state.json`.
+## Сверка снапшота (`migrate_data.py:verify_manifest`)
 
-## Сверка снапшота (`sa_home_node.migrate_data`, 2026-12-03)
+`verify_manifest(manifest_path: Path, config_path: Path, work_dir: Path | None = None) -> list[str]` сверяет живые базы данных в `data_dir` (относительно `work_dir` или `config_path.parent`) с манифестом:
 
-`verify_manifest(manifest_path, config_path) -> list[str]` — сверяет живые данные ноды с
-манифестом снапшота:
+- проверяется появление и исчезновение файлов `*.sqlite`;
+- для каждой БД из манифеста проверяется `PRAGMA integrity_check` (включая malformed-файлы), состав таблиц и колонок по `CREATE TABLE` из `sqlite_master`, а также число строк в таблицах;
+- уменьшение числа строк в таблице считается расхождением; рост числа строк расхождением не считается;
+- при отсутствии манифеста, конфига или каталога данных поднимается `SnapshotError`.
 
-- каталог данных — `[node].data_dir` относительно каталога конфига (или `data`), как в snapshot;
-- по каждому `*.sqlite` из каталога данных: `PRAGMA integrity_check` (в том числе на
-  malformed-файле), схема из `sqlite_master` и число строк по таблицам сравниваются с манифестом;
-- расхождения (по одному в строке, с именем таблицы или файла БД): файл БД появился после
-  снапшота или пропал; таблица пропала или появилась; убранные и добавленные колонки
-  (сравнение текста `CREATE TABLE` из `sqlite_master`); строк убилось. Строки только
-  прибавились — расхождений нет;
-- нет расхождений — пустой список (код 0); есть расхождения — список (код 1);
-  нет манифеста, конфига или каталога данных — `SnapshotError`.
+CLI: `sa-home-node migrate verify --manifest ПУТЬ --config ПУТЬ [--work-dir DIR]` (`cli.run_migrate_verify`); коды выхода: `0` — расхождений нет, `1` — есть расхождения, `2` — `SnapshotError`.
 
-`migrate verify --manifest ПУТЬ --config ПУТЬ` (`cli.run_migrate_verify`) печатает
-расхождения по одному в строке («расхождений нет», если их нет); код выхода 0 или 1,
-ошибка манифеста/конфига/каталога данных — 2. Секреты конфига в вывод не попадают.
+## Изолированный стенд (`migrate_stand.py`)
 
-`SnapshotError` — нет конфига или каталога данных. `migrate snapshot --config ПУТЬ
---out КАТАЛОГ` (`cli.run_migrate_snapshot`) печатает по каждой БД имя, integrity_check,
-число таблиц и строк, sha256, перечисляет не скопированное; код 0, ошибка — 1,
-нет конфига — 2.
+Инструмент разворачивает снапшот в отдельный локальный рабочий каталог с безопасным конфигом стенда без сетевых адресов роя, чужих портов и секретов плагинов.
 
-## Стенд (`sa_home_node.migrate_stand`, 2026-12-05)
+### `stand_config(snapshot: Path, workdir: Path, plugins: Sequence[Plugin] = ()) -> str`
 
-Развернуть снимок в рабочий каталог и получить конфиг стенда — ноды без секретов
-и без чужих портов, для проверки переезда на месте.
+Читает `snapshot/config.toml` и сериализует новый конфиг через `toml_emit.toml_tables`:
 
-### `stand_config(snapshot: Path, workdir: Path, plugins: Sequence[Plugin]) -> str`
+- `[node]`: `id` заменяется на `stand-<старый id>`, `listen` обнуляется (`[]`), `data_dir` указывает на `workdir`, `socket` и `state_path` переносятся в `workdir` с сохранением имени файла; остальные поля `[node]` сохраняются;
+- `[swarm]`: генерируется новый случайный токен (`secrets.token_urlsafe(32)`), ключи `join`, `discovery` и `nodes` удаляются;
+- секреты плагинов: для каждой секции плагина (его `config_model` и `Plugin.sections`) обнуляются (`""`) только поля, явно объявленные в `Plugin.stand_secrets`; остальные поля не изменяются;
+- локальные порты: для секций, чьи модели известны по переданным плагинам, всем объявленным полям `*_port` назначаются свободные эфемерные порты на `127.0.0.1` (отличные от старого значения), а парные существующие поля `*_public_url` переписываются в `http://127.0.0.1:<новый порт>`.
 
-Читает `config.toml` снапшота и отдаёт текст конфига стенда (TOML собирается
-`toml_emit.toml_tables`, секции через пустую строку, как в `wizard/files.py`):
+### `deploy_stand(config_path: Path, workdir: Path, plugins: Sequence[Plugin], executable: str, *, force: bool) -> None`
 
-- `[node]`: `id` = `stand-<старый id>`; `listen` = `[]` (стенд слушает только свой сокет); `data_dir` — сам
-  рабочий каталог (снимок разворачивается в него плоско), `socket` и `state_path` —
-  тот же basename в рабочем каталоге; остальные поля `[node]` не меняются;
-- `[swarm]`: свой токен (`secrets.token_urlsafe(32)`, как в `init`), ключи `join`,
-  `discovery` и `nodes` выбрасываются — стенд стоит один;
-- `[telegram]`: `token` = `""` — токен Telegram-бота ядра опустошается всегда, без
-  участия плагинов;
-- секции плагинов: поля, объявленные в `Plugin.stand_secrets`, опустошаются (`""`),
-  остальные поля секции не меняются;
-- порты: у каждой секции с известной моделью (из переданных плагинов) все объявленные
-  поля `*_port` получают свободные локальные порты (ephemeral-сокет на `127.0.0.1`,
-  повтор старого значения не берётся), а поля `*_public_url` переписываются в
-  `http://127.0.0.1:<новый порт>` (у секции без модели порты не трогаются).
+- Если `workdir` уже существует, не пуст и не передан `force=True`, поднимает `StandError` без модификации диска. С `force=True` каталог дополняется, посторонние файлы не удаляются.
+- Копирует содержимое каталога снапшота в `workdir` (кроме исходных `config.toml` и `manifest.json`), записывает сгенерированный `config.toml` и печатает команды ручного запуска ноды и `ctl status` (без секретов).
 
-Секции, которых нет в конфиге, не добавляются; значения секций переносятся как есть.
-
-### `deploy_stand(config_path, workdir, plugins, executable, *, force)`
-
-Печатает как `run_init` (`wizard/run.py`). Отказ: каталог `workdir` существует и не
-пуст, а `--force` не передан — `StandError`, ничего не пишется; с `--force` каталог
-дополняется, чужие файлы не удаляются. Разворачивает всё из каталога снапшота в
-`workdir` (файлы и подкаталоги, `config.toml` и `manifest.json` снапшота не копируются),
-пишет туда `config.toml` из `stand_config` и печатает:
-
-- `Записан <config.toml>`, `Снимок <каталог снапшота> развёрнут в <workdir>`;
-- `Запуск вручную: <executable> run --config <config.toml>`;
-- `Управление нодой: <executable> ctl status --config <config.toml>`.
-
-Секретов в выводе нет — печатаются только пути и команды.
-
-### CLI
-
-`sa-home-node migrate stand --config <config.toml снапшота> --dir <каталог> [--force]`
-(`cli.run_migrate_stand`): конфиг снапшота не найден — код 2; отказ по непустому
-каталогу — код 1 (`ошибка: …`); успех — код 0. Плагины берутся как в `migrate check`
-(ядро плюс установленные точки входа).
+CLI: `sa-home-node migrate stand --config ПУТЬ --dir ПУТЬ [--force]` (`cli.run_migrate_stand`) использует встроенные и установленные плагины; коды выхода: `0` — успех, `1` — `StandError`, `2` — конфиг снапшота не найден.

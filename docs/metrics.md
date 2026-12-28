@@ -39,10 +39,10 @@ VictoriaMetrics скрейпит цели из файлов `file_sd` в `runtim
 
 Кандидаты: `peer.endpoint` и все `peer.endpoints`. Парсятся как TCP-эндпоинты.
 Отбрасываются: loopback (`127.*`, `::1`) и unspecified (`0.0.0.0`, `::`).
-Сортировка по ключу `(not overlay, rank, index)`:
-- Сначала адреса с рангом **overlay** (оверлейная сеть).
-- Затем по возрастанию ранга (см. `proto/endpoints.py`: `RANK_OVERLAY`, `RANK_PUBLIC`, `RANK_PRIVATE` и т.д.).
-- При равенстве — по порядку в списке пира.
+Сортировка по ключу `(endpoint_rank != RANK_OVERLAY, endpoint_rank, index)`:
+- Сначала адреса с рангом `RANK_OVERLAY = 2` (оверлейная сеть CGNAT `100.64.0.0/10`).
+- Затем по возрастанию ранга `endpoint_rank` (`proto/endpoints.py`: `RANK_LOCAL = 0`, `RANK_LAN = 1`, `RANK_OVERLAY = 2`, `RANK_OTHER = 3`).
+- При равенстве — по порядку в списке кандидатов пира.
 
 Выбранный `host` попадает в `targets/*.json` как `host:port` с лейблом `node`.
 
@@ -52,8 +52,9 @@ VictoriaMetrics скрейпит цели из файлов `file_sd` в `runtim
 1. Получает свой оверлейный адрес и список пиров из роя.
 2. Строит словарь `Path -> str` файлов через `runtime_files` (`metrics/runtime.py`):
    - `targets/nodes.json` — все ноды (свой хост + пиры) на `exporter_port`.
-   - `targets/<plugin>.json` — для каждого `Plugin.scrape_jobs` (фильтр по нодам, свой порт).
-   - `dashboards/*.json` — дашборды из `Plugin.dashboards` (рендер через `metrics/panels.py`).
+   - `targets/<spec.targets_file>` — для каждого `ScrapeJobSpec` из `Plugin.scrape_jobs` (опциональный фильтр по нодам `spec.nodes()`, свой порт `spec.port(config)`).
+   - `dashboards/nodes.json` — встроенный обзорный дашборд узлов (`nodes_dashboard` из `metrics/nodes_dashboard.py`, всегда включается в каталог `metrics/catalog.py`).
+   - `dashboards/<spec.file>` — дополнительные дашборды из `Plugin.dashboards` (рендер через `metrics/panels.py`). При сборке каталога (`metrics/catalog.py`) имя файла проверяется: обязательно оканчивается на `.json`, не содержит `/` и не дублирует существующее имя (включая `nodes.json`), иначе `ValueError`.
 3. Записывает **только изменившиеся** файлы (`write_changed` в `metrics/writeout.py`).
 
 Фиксапы создают каталоги и конфиги VictoriaMetrics/Grafana от root; служба работает от пользователя ноды и пишет в свои каталоги без `sudo`.
@@ -72,9 +73,9 @@ VictoriaMetrics скрейпит цели из файлов `file_sd` в `runtim
 | `grafana-config` | Настроить grafana (слушает только оверлейный адрес, анонимный вход выключен) | 1. Читает `/etc/grafana/grafana.ini`, задаёт секции: `server.http_addr` = оверлейный адрес, `server.http_port` = `grafana_port`; `auth.anonymous.enabled = false`; `analytics.* = false`; `plugins.preinstall_disabled = true`, `preinstall_auto_update = false`.<br>2. Пишет drop-in `/etc/systemd/system/grafana-server.service.d/50-sa-home-overlay.conf` с `After=`/`Wants=` на `overlay_unit` (если задан) и `Restart=on-failure`.<br>3. `daemon-reload`, `enable --now`, `restart grafana-server.service`. |
 | `grafana-provisioning` | Выложить источник данных и провайдер дашбордов grafana | 1. Пишет `/etc/grafana/provisioning/datasources/sa-home.yaml`: datasource `VictoriaMetrics` (uid `vm`, type `prometheus`, `url: http://127.0.0.1:vm_port`, `isDefault: true`).<br>2. Пишет `/etc/grafana/provisioning/dashboards/sa-home.yaml`: провайдер `type: file`, `path: <runtime_dir>/dashboards`, `updateIntervalSeconds: 30`, `foldersFromFilesStructure: true`.<br>3. **Удаляет старый каталог** `/etc/grafana/sa-home-dashboards` (иначе дублируются uid дашбордов).<br>4. `systemctl restart grafana-server.service`. |
 
-> **Находка**: drop-in Grafana даёт только порядок запуска после оверлейного юнита (`After=`/`Wants=`). Адрес биндинга (`http_addr`) задаётся в `grafana.ini` фиксапом `grafana-config`. Без оверлейного адреса фиксап падает с ошибкой «у ноды нет адреса оверлейной сети — поднимите оверлейную сеть».
-
-> **Находка**: старый каталог `/etc/grafana/sa-home-dashboards` удаляет фиксап `grafana-provisioning` при применении. Если его оставить, Grafana видит дашборды из двух провайдеров — дублируются `uid`. Удаление вручную не нужно — фиксап делает это сам.
+**Инварианты конфигурации Grafana:**
+- Drop-in `50-sa-home-overlay.conf` задаёт только порядок запуска (`After=`/`Wants=` на `overlay_unit`) и политику перезапуска; адрес биндинга `http_addr` фиксируется непосредственно в `/etc/grafana/grafana.ini` фиксапом `grafana-config`. При отсутствии оверлейного адреса на хосте `grafana-config` завершается с `FixupError` («у ноды нет адреса оверлейной сети — поднимите оверлейную сеть»).
+- Фиксап `grafana-provisioning` при применении удаляет устаревший каталог `/etc/grafana/sa-home-dashboards`, чтобы исключить дублирование `uid` дашбордов между провайдерами.
 
 ## API плагина: `Plugin.scrape_jobs` и `Plugin.dashboards`
 
@@ -134,13 +135,13 @@ Plugin(
 
 ## Экспорт метрик ноды (`promexport`)
 
-При `export = true` поднимается встроенный HTTP-эндпоинт (`MetricsEndpoint` в `promexport.py`) на оверлейном адресе и `exporter_port` по пути `/metrics`. Формат — Prometheus text (`text/plain; version=0.0.4`).
+При `[metrics].export = true` процессная служба `monitor` (`monitor/run.py`) поднимает встроенный HTTP-эндпоинт (`MetricsEndpoint` в `promexport.py`) на оверлейном адресе ноды и порту `exporter_port` по пути `/metrics`. Формат ответа — Prometheus text (`text/plain; version=0.0.4`).
 
-Экспортируются:
-- `sa_up{kind="...",component="..."} 1` — аптайм ноды/компонентов.
-- `sa_host_*` — хост-метрики (CPU, память, диски, сеть, температуры) от датчиков `monitor`.
-- `sa_temperature_celsius` — температуры.
+Экспортируются (`monitor/exposition.py`):
+- `sa_up 1` — признак живости службы `monitor` (без меток).
+- `sa_host_<метрика>` — host-метрики (CPU, память, диски с меткой `mount`, сеть с меткой `iface` и др.) из последних состояний `monitor`.
+- `sa_temperature_celsius{kind="...",component="..."}` — температуры компонентов (`cpu`, `gpu`, `disk`).
 
 VictoriaMetrics скрейпит эти метрики через `targets/nodes.json` (порт `exporter_port`).
 
-> **Важно**: экспорт — это **встроенный экспортёр ноды** (`sa_home_node.promexport`), а не `node_exporter`. Он знает про рой, оверлейные адреса и лейблы `node`.
+> **Важно**: экспорт выполняется встроенным экспортёром службы `monitor` поверх `sa_home_node.promexport`, а не внешним `node_exporter`. Он автоматически привязывается к оверлейному интерфейсу, а метку `node` добавляет `file_sd` на стороне хаба.

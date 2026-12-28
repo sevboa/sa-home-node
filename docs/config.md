@@ -19,6 +19,15 @@ assignments = []                 # по умолчанию []: строки "с�
 restart_delay_s = 5.0            # по умолчанию 5.0 (> 0)
 stop_timeout_s = 90.0            # по умолчанию 90.0 (> 0)
 # power_controllable = true      # по умолчанию не задано: решает тип ноды
+# on_start = []                  # команды оболочки фоном после старта ноды
+# before_power = []              # команды перед poweroff/reboot/suspend ($1 = действие)
+
+[content]
+source = false                   # по умолчанию false — нода-хранитель контента
+
+[plugins_dist]
+source = false                   # по умолчанию false — нода-раздатчик колёс плагинов
+offline = false                  # по умолчанию false — установка колёс без сети (--no-index)
 
 [swarm]
 token = "общий-секрет-роя"       # общий секрет роя
@@ -95,7 +104,7 @@ baseline_k_sigma = 4.0
 baseline_min_std_c = 3.0
 
 [sensors.host]
-enabled = false
+# enabled не задано (None): автоматически true для kind = "vps", иначе false
 sample_window_s = 10.0
 consecutive_to_alert = 3
 consecutive_to_clear = 3
@@ -104,6 +113,15 @@ thresholds = {}
 [metrics]
 export = false
 exporter_port = 9100
+hub = false
+data_dir = "/mnt/data/metrics"
+runtime_dir = "/var/lib/sa-home-metrics"
+retention = "1y"
+scrape_interval = "30s"
+grafana_port = 3000
+vm_port = 8428
+grafana_public_url = ""
+overlay_unit = ""
 
 [backup]
 recipient_public_key = ""
@@ -155,6 +173,28 @@ warmup_timeout_s = 360.0
 
 Что они значат — [services](services.md).
 
+## Поля `[content]` и `[plugins_dist]`
+
+- `[content]` (`ContentSection` в `config.py`):
+  - `source` (`bool`, по умолчанию `false`) — нода считается хранителем контента и рассылает событие `content_changed` при локальных правках ([content.md](content.md)).
+- `[plugins_dist]` (`PluginsDistSection` в `lifecycle/dist.py`):
+  - `source` (`bool`, по умолчанию `false`) — нода-раздатчик колёс плагинов (`wheels/` рядом с `config.toml`); объявляет `plugins_dist` в состоянии и действие `get_plugin_wheel`;
+  - `offline` (`bool`, по умолчанию `false`) — нода-получатель сначала скачивает все недостающие колёса в `wheels/` и устанавливает их одним вызовом `pip install --no-index --find-links=...` ([lifecycle.md](lifecycle.md)).
+
+## Поля `[metrics]`
+
+Секция встроенного плагина `metrics` (`metrics/config.py`, `MetricsConfig`, `extra="allow"`). Подробнее — [metrics.md](metrics.md):
+
+- `export` (`false`) / `exporter_port` (`9100`) — встроенный Prometheus-экспортёр в службе `monitor`;
+- `hub` (`false`) — автозапуск `metrics-hub` и активация фиксапов VictoriaMetrics + Grafana;
+- `data_dir` (`"/mnt/data/metrics"`) — каталог данных VictoriaMetrics;
+- `runtime_dir` (`"/var/lib/sa-home-metrics"`) — каталог целей `targets/` и дашбордов `dashboards/`;
+- `retention` (`"1y"`) — срок хранения VictoriaMetrics;
+- `scrape_interval` (`"30s"`) — глобальный интервал скрейпа;
+- `grafana_port` (`3000`) / `vm_port` (`8428`) — порты Grafana и VictoriaMetrics;
+- `grafana_public_url` (`""`) — публичный URL Grafana;
+- `overlay_unit` (`""`) — systemd-юнит оверлейной сети для drop-in `After=`/`Wants=` Grafana.
+
 ## Поля `[backup]`
 
 Бэкап identity и снапшотов БД на напарнике. Без `partner` бэкапа нет.
@@ -180,24 +220,18 @@ warmup_timeout_s = 360.0
 
 ## Правила путей
 
-- Относительные `content_dir` считаются от папки конфига: `<папка конфига>/<путь>`.
-- Относительные `data_dir`, `socket` и `state_path` считаются от текущего каталога
-  процесса (`Path.cwd()`): код берёт `data_dir` и путь сокета/файла состояния от
-  запуска, а контент держит рядом с конфигом.
+- Относительный `content_dir` считается от каталога `config.toml`: `<каталог конфига>/<путь>` (по умолчанию `<каталог конфига>/content`).
+- В `NodeConfig` относительные `data_dir`, `socket` и `state_path` считаются от текущего рабочего каталога процесса (`Path.cwd()`).
+- В клиентских CLI (`ctl/cli.py`, `backup/cli.py`) относительный путь `[node].socket` разрешается через `resolve_endpoint(cfg.node.socket, cfg.path.parent)` — от каталога `config.toml`, чтобы консоль и бэкап находили сокет независимо от каталога запуска.
 - Абсолютные пути используются как есть.
-- `NodeConfig.data_dir`, `content_dir`, `socket_path` и `state_file` возвращают уже
-  развёрнутые пути; `content_dir` по умолчанию — `<папка конфига>/content`.
+- Свойства `NodeConfig.data_dir`, `content_dir`, `socket_path` и `state_file` возвращают уже развёрнутые объекты `Path`.
 
 ## Ошибки
 
-`ConfigError` (наследник `ValueError`) при:
+`ConfigError` (наследник `ValueError`) возникает при:
 
-- отсутствии файла конфига — в тексте путь;
-- отсутствии секции `[node]` или пустом `id` — в тексте путь;
-- секция не прошла проверку модели (`NodeConfig.section(name, model)`) —
-  в тексте имя секции.
+- отсутствии файла конфига (в тексте указан путь);
+- отсутствии секции `[node]` или пустом `id` (в тексте указан путь);
+- ошибке валидации секции (`NodeConfig.section(name, model)`, в тексте указано имя секции).
 
-`NodeSection` — pydantic-модель: `id`, `kind`, `data_dir`, `content_dir`,
-`plugins`, `socket`, `listen`, `state_path`, `assignments`, `restart_delay_s`, `stop_timeout_s`, `power_controllable`. `listen` из строки превращается в
-список из одного элемента. Прочие секции TOML собираются в `NodeConfig.sections`
-(без `[node]`) и валидируются по месту через `section(name, model)`.
+`NodeSection` — pydantic-модель с полями: `id`, `kind`, `data_dir`, `content_dir`, `plugins`, `socket`, `listen`, `state_path`, `assignments`, `restart_delay_s`, `stop_timeout_s`, `power_controllable`, `on_start`, `before_power`. Строковое значение `listen` приводится к списку из одного элемента (пустая строка — к пустому списку). Прочие секции TOML хранятся в `NodeConfig.sections` (без `[node]`) и валидируются по требованию через `section(name, model)`.

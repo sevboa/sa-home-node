@@ -1,16 +1,16 @@
 # Протокол роя v0 (`sa_home_node.proto`)
 
-Контракт для человека и нейросети: по нему можно написать совместимую ноду на другом
-языке. Протокол — NDJSON поверх unix-сокета или TCP; каждая строка — один JSON-объект
-конверта. Маршрутизация и discovery описаны в `swarm.md` (появится с областью роя).
+Формальная спецификация сетевого и локального контракта роя, достаточная для реализации совместимой ноды или клиента
+на любом языке. Протокол — NDJSON поверх Unix-сокета или TCP; каждая строка — один JSON-объект конверта.
+Маршрутизация и discovery описаны в [swarm.md](swarm.md).
 
 ## Транспорт и кадрирование
 
 Адреса конечных точек (`proto/endpoints.py`):
 
-- unix-путь — локальный сокет; сервер ставит на файл права `0600` и доверяет таким
-  клиентам без `auth` (unix доступен только на платформах с unix-сокетами, проверяет
-  `host.current().unix_sockets`).
+- Unix-сокет — путь файловой системы либо префикс `unix:` / `unix:///` (`unix:/run/node.sock`, `unix:///run/node.sock`);
+  сервер ставит на файл права `0600` и доверяет таким клиентам без `auth` (Unix-сокеты доступны только на платформах
+  с `host.current().unix_sockets`).
 - `tcp://host:port` — TCP; требует первым сообщением `auth` с токеном (токен из
   `[swarm].token` конфига; TCP-endpoint без токена — ошибка при создании сервера).
 - Нода может иметь несколько адресов; в `hello.endpoints` объявляются только
@@ -52,7 +52,7 @@
 |---|---|---|
 | `auth` | `{token}` (только TCP, первым; опционально `node`, `incarnation`) | `{authenticated: true}`; неверный токен — `unauthorized` и соединение закрывается |
 | `hello` | `{}` (опционально `dst`) | `ServiceInfo`: `node`, `service`, `version`, `node_kind`, `wake`, `endpoints`, `proto`, опционально `links`, `busy`, `working` |
-| `describe` | `{}` | hello + `capabilities: [строка]` + `actions: [ActionSpec]` + extra-поля |
+| `describe` | `{}` | hello + `capabilities: [строка]` + `actions: [ActionSpec]` + опционально `park: строка` + extra-поля |
 | `get_state` | `{}` | dict состояния |
 | `command` | `{action, args}` | dict результата |
 
@@ -61,14 +61,11 @@
 Параметр: `name`, `type` (по умолчанию `string`), `required` (по умолчанию true),
 `title`, `choices`. Фронтенды строят UI по этому списку, ничего не хардкодят.
 
-Необязательные поля `ActionSpec` (2026-12-21): `description` — текст для модели о том, что делает
-действие; `risk` — риск действия: `read`, `change` или `danger` (константы `DEFAULT_RISK`,
-`ACTION_RISKS`; по умолчанию `change`, неизвестное значение в конверте становится `change`);
-`expose` — признак «показывать действие». У параметра — необязательный `description`. Действия и параметры
-без этих полей сериализуются в те же ключи, что и раньше: `ActionSpec.to_dict` опускает пустой
-`description`, `risk` по умолчанию и `expose: false`; `ActionParam.to_dict` опускает пустой
-`description`. `nodectl describe` (`ctl/calls.py`, `render_describe`) печатает риск каждого
-действия.
+Необязательные поля `ActionSpec`: `description` — описание действия; `risk` — уровень риска действия: `read`, `change`
+или `danger` (константы `DEFAULT_RISK`, `ACTION_RISKS`; по умолчанию `change`, неизвестное значение нормализуется к
+`change`); `expose` — признак внешнего экспорта действия. У параметра также есть необязательный `description`.
+`ActionSpec.to_dict` опускает пустой `description`, `risk` по умолчанию и `expose: false`; `ActionParam.to_dict`
+опускает пустой `description`. `nodectl describe` (`ctl/calls.py`, `render_describe`) выводит риск каждого действия.
 `command` проверяется по описанию: неизвестное действие → `unknown_action`,
 отсутствие обязательного параметра → `bad_request`; неизвестный тип запроса →
 `unknown_type`.
@@ -127,11 +124,16 @@
 | `report_ready` | `name` — слот, `ready` — bool | `{name, ready}` | всегда |
 | `list_instances` | `service` | `{service, instances: [meta]}` | есть каталог пакетов |
 | `get_instance_config` | `service`, `instance` | `{meta, content}`, `content` — текст пакета UTF-8 | есть каталог пакетов |
-| `send_wol` | `mac` — строка (обязательный) | `{sent: true, mac: ...}` | есть проводной интерфейс с WoL (`wake` в `hello`) |
+| `get_content_file` | `path`, `offset`, `length` | `{data_b64, eof}` | всегда |
+| `get_plugin_wheel` | `package`, `version` | `{package, version, sha256, файл, колесо}` (`колесо` — base64) | `[plugins_dist].source = true` (иначе скрыто через `add_hidden`) |
+| `send_wol` | `mac` — строка (обязательный) | `{sent: true, mac: ...}` | всегда (регистрируется `register_wake`; от проводного интерфейса зависит только `wake` в `hello`/`get_state`) |
+| `trigger_peers` | `service`, `action` (обязат.), опционально `args`, `timeout_s` | `{dispatched, skipped, unreachable}` | всегда |
+| `swarm_join` | `node_id`, `endpoint`, опционально `endpoints` | `{peers: [...]}` | непустой `[node].listen` |
+| `join` | `endpoint` | `{joined_via, peers_added}` | непустой `[node].listen` |
 | `poweroff`, `reboot`, `suspend` | нет (допустим `if_idle: true`) | `{scheduled, delay_s: 1.0}`; с `if_idle` — `{done, blockers}` | `[node].power_controllable` или тип ноды |
 | `power_blockers` | нет | `{blockers}` — что сейчас мешает действию питания с `if_idle`, ничего не выключает | как у `poweroff` |
-| `restart_node` | нет (допустим `force: true`) | `{scheduled: "restart_node", delay_s: 1.0}` или `{deferred, max_wait_s, message}` | всегда |
-| `check_update` | нет | `{repo, running, installed, latest}` | есть источник обновления |
+| `restart_node` | нет (допустим `force: true`) | `{scheduled: "restart_node", delay_s: 1.0}` или `{deferred, max_wait_s, message, parked?}` | всегда |
+| `check_update` | нет | `{repo, running, installed, latest, plugins}` (`plugins: [{package, version}]`) | есть источник обновления |
 | `update` | нет | `{up_to_date, version, restart_required}` или `{scheduled, target_version}` (на Windows ещё `via: "scheduled_task"`) | есть источник обновления |
 
 Замечания:
@@ -156,6 +158,9 @@
   с `"external": true`, `instance` и `role` — `null`;
 - `instances` — список `meta` пакетов настроек: `{service, instance, rev, hash, updated_at, origin_node}`;
 - `singletons` — `{слот: {role, running, claiming, ready, rank: [роль, приоритет, нода], fenced}}`;
+- `content_files` — список индексированных файлов контента `[{key, path, hash}]`;
+- `plugin_wheels` — `{installed: [{package, version}]}` (колёса, установленные через `WheelReplicator`);
+- `plugins_dist` — `{wheels: [{package, version, sha256}]}` (только при `[plugins_dist].source = true`);
 - `update` — `{running, installed, restart_required, last}` (только при источнике обновления).
 
 ### Служба бэкапа (хранитель копий)
@@ -178,21 +183,29 @@
 
 | действие | параметры | ответ |
 |---|---|---|
-| `create` | `due_at` (ISO 8601, обязат.), `dst_node`, `dst_service`, `action` (обязат.), `args` (объект), `meta` (объект), `timeout_s` (число), `await_event` (`{node, event_type}`) | `{task_id: int}` |
+| `create` | `due_at` (ISO 8601, обязат.), `dst_node`, `dst_service`, `action` (обязат.; для таймера передаётся `"timer"`), `args` (объект), `meta` (объект), `timeout_s` (число), `await_event` (`{node, event_type}`) | `{task_id: int}` |
 | `fire_now` | `task_id` (int, обязат.) | `{fired: bool, reason?}` |
 | `match_event` | `node`, `event_type` (оба обязат.) | `{matched: bool, task_id?}` |
-| `timer` | (нет; действие-будильник для встроенного вида `TIMER`) | `{}` |
+
+`timer` не является отдельным действием протокола службы `tasks` — это встроенный вид задачи (`TaskKind`),
+передаваемый в параметре `action` при вызове `create`.
 
 События (через `broadcast`):
 - `task_prewake {task_id, meta, status}` — `status`: `waking` (идёт подъём цели) или `ready`;
 - `task_result {task_id, meta, ok, result?, error?}` — итог исполнения на сроке.
 
-Подробнее — [tasks](tasks.md).
+Подробнее — [tasks.md](tasks.md).
 
 ### События
 
 | событие | данные |
 |---|---|
+| `node_joined` | `{node_id, endpoint, endpoints}` |
+| `node_leaving` | `{node, kind}` |
+| `node_down` | `{node, kind, down_s}` |
+| `node_up` | `{node, kind}` |
+| `node_returned` | `{node, kind}` |
+| `restart_applied` | `{from, to}` |
 | `service_started` | `{name, pid}` (`pid: null` у встроенной) |
 | `service_failed` | `{name, exit_code}` или `{name, error}` |
 | `service_stopped` | `{name}` |
@@ -200,6 +213,7 @@
 | `singleton_activated` | `{slot, node}`, при захвате из-за молчания старшей ноды ещё `reason: "superior_ready_timeout"` |
 | `singleton_yielded` | `{slot, node}` |
 | `instance_config_changed` | `meta` пакета, без содержимого |
+| `content_changed` | `{keys: [{key, path, hash}], origin_node}` |
 | `update_finished` | `{ok, version, error}` |
 
 ### Коды выхода
