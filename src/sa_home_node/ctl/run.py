@@ -71,8 +71,9 @@ async def run(args: argparse.Namespace) -> int:
     event_level = getattr(args, "level", None)
 
     async def on_event(env: Envelope) -> None:
-        payload = {"event": env.event, "data": env.data}
-        if not event_matches(payload, event_type=event_type, session=event_session, level=event_level):
+        if not event_matches(
+            env.payload, event_type=event_type, session=event_session, level=event_level
+        ):
             return
         print(render_event(env, datetime.now()), flush=True)
 

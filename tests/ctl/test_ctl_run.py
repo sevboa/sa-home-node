@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
 import pytest
-from support import TOKEN, StubService, free_port, start_server
+from support import TOKEN, StubService, free_port, start_server, wait_for
 
 from sa_home_node.ctl.cli import build_parser
 from sa_home_node.ctl.run import run
@@ -39,7 +40,7 @@ class NodeStub(StubService):
 
 
 @pytest.fixture
-async def node(tmp_path: Path):
+async def served_node(tmp_path: Path):
     port = free_port()
     stub = NodeStub({})
     server = await start_server(f"tcp://127.0.0.1:{port}", stub)
@@ -48,8 +49,14 @@ async def node(tmp_path: Path):
         f'[node]\nid = "n1"\nsocket = "tcp://127.0.0.1:{port}"\n\n[swarm]\ntoken = "{TOKEN}"\n',
         encoding="utf-8",
     )
-    yield stub, config
+    yield stub, server, config
     await server.stop()
+
+
+@pytest.fixture
+def node(served_node):
+    stub, _, config = served_node
+    return stub, config
 
 
 async def call(config: Path, *argv: str) -> int:
@@ -163,3 +170,21 @@ async def test_unreachable(tmp_path: Path, capsys):
     )
     assert await call(config, "status") == 1
     assert capsys.readouterr().err.startswith("Нода недоступна (")
+
+
+async def test_events_prints_only_the_requested_type(served_node, capsys):
+    _, server, config = served_node
+    printed = []
+
+    def shown(text: str) -> bool:
+        printed.append(capsys.readouterr().out)
+        return text in "".join(printed)
+
+    listening = asyncio.create_task(call(config, "events", "--type", "service_start"))
+    assert await wait_for(lambda: shown("События ноды n1"))
+    await server.broadcast_event("service_stop", {"name": "monitor"})
+    await server.broadcast_event("service_start", {"name": "monitor"})
+    assert await wait_for(lambda: shown("service_start name=monitor"))
+    assert "service_stop" not in "".join(printed)
+    await server.stop()
+    assert await asyncio.wait_for(listening, timeout=5) == 0
